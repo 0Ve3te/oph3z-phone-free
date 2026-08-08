@@ -35,7 +35,6 @@ export default function CameraApp() {
     const [elapsed, setElapsed] = useState(0);
     const [busy, setBusy] = useState(false);
     const [flash, setFlash] = useState(false);
-    const [processing, setProcessing] = useState(false);
     const [preview, setPreview] = useState(null);
     const [previewSaved, setPreviewSaved] = useState(false);
 
@@ -51,13 +50,9 @@ export default function CameraApp() {
     const recCanvasRef = useRef(null);
     const copyRafRef = useRef(0);
     const cfgRef = useRef(null);
-    const videoCfgRef = useRef({ mode: 'off', gate: false });
     const recRef = useRef(null);
     const chunksRef = useRef([]);
     const recStartRef = useRef(0);
-    const sessionRef = useRef(null);
-    const modeRef = useRef('off');
-    const procTimerRef = useRef(null);
 
     const micStreamRef = useRef(null);
     const audioCtxRef = useRef(null);
@@ -70,7 +65,6 @@ export default function CameraApp() {
         (async () => {
             const res = await fetchNui('phone:camera:enter', {}, {});
             if (res && res.camera) cfgRef.current = res.camera;
-            if (res && res.video) videoCfgRef.current = res.video;
         })();
         dispatch(loadPhotos());
         try {
@@ -97,7 +91,6 @@ export default function CameraApp() {
             if (recRef.current && recRef.current.state !== 'inactive') recRef.current.stop();
             cancelAnimationFrame(copyRafRef.current);
             stopSelfMic();
-            if (procTimerRef.current) clearTimeout(procTimerRef.current);
             fetchNui('phone:camera:exit', {}, {});
             dispatch(setShareTo(null));
         };
@@ -144,17 +137,6 @@ export default function CameraApp() {
         const now = ctx.currentTime;
         gain.gain.cancelScheduledValues(now);
         gain.gain.setTargetAtTime(d && d.talking ? 1 : 0, now, 0.02);
-    });
-
-    useNuiEvent('phone:camera:videoDone', (d) => {
-        if (procTimerRef.current) {
-            clearTimeout(procTimerRef.current);
-            procTimerRef.current = null;
-        }
-        setProcessing(false);
-        if (!d) return;
-        if (d.photo) dispatch(upsertPhoto(d.photo));
-        if (d.url) routeShare(d.url, 'video');
     });
 
     const routeShare = (url, type) => {
@@ -329,19 +311,8 @@ export default function CameraApp() {
             cancelAnimationFrame(copyRafRef.current);
             return;
         }
-        const vcfg = videoCfgRef.current || { mode: 'off', gate: false };
-
-        let audioTrack = null;
-        if (vcfg.mode === 'self') audioTrack = await startSelfMic(vcfg.gate);
-
-        const startRes = await fetchNui(
-            'phone:camera:videoStart',
-            { mode: vcfg.mode, gate: vcfg.gate },
-            null,
-        );
-        modeRef.current = vcfg.mode;
-        sessionRef.current =
-            vcfg.mode === 'nearby' ? (startRes && startRes.sessionId) || null : null;
+        const audioTrack = await startSelfMic(true);
+        await fetchNui('phone:camera:videoStart', {}, null);
 
         const tracks = videoStream.getVideoTracks();
         const stream = new MediaStream(audioTrack ? [...tracks, audioTrack] : [...tracks]);
@@ -365,21 +336,8 @@ export default function CameraApp() {
             stopSelfMic();
             const blob = new Blob(chunksRef.current, { type: 'video/webm' });
             const url = await uploadToProvider(blob, 'video.webm', cfgRef.current);
-            const rmode = modeRef.current;
-            const sid = sessionRef.current;
-
-            if (rmode === 'nearby' && sid) {
-                if (!url) {
-                    fetchNui('phone:camera:videoStop', { sessionId: sid }, null);
-                    return;
-                }
-                setProcessing(true);
-                procTimerRef.current = setTimeout(() => setProcessing(false), 35000);
-                fetchNui('phone:camera:videoStop', { sessionId: sid, url, duration }, null);
-            } else {
-                fetchNui('phone:camera:videoStop', { sessionId: null }, null);
-                await saveAndRoute(url, 'video', duration);
-            }
+            fetchNui('phone:camera:videoStop', {}, null);
+            await saveAndRoute(url, 'video', duration);
         };
         recStartRef.current = Date.now();
         rec.start();
@@ -397,10 +355,7 @@ export default function CameraApp() {
 
     const toggleVideo = () => (recording ? stopRec() : startRec());
 
-    const onShutter = () => {
-        if (processing) return;
-        return mode === 'photo' ? takePhoto() : toggleVideo();
-    };
+    const onShutter = () => (mode === 'photo' ? takePhoto() : toggleVideo());
 
     const backToChat = () => {
         const to = shareToRef.current;
@@ -444,13 +399,13 @@ export default function CameraApp() {
 
             <div className="camera__topbar" />
 
-            {shareTo && !recording && !processing && !preview && (
+            {shareTo && !recording && !preview && (
                 <button className="camera__cancel" onClick={backToChat}>
                     {t('camera.cancel')}
                 </button>
             )}
 
-            {mode === 'video' && !processing && (
+            {mode === 'video' && (
                 <div className={`camera__rec${recording ? ' is-recording' : ''}`}>
                     <span className="camera__recdot" />
                     {fmt(elapsed)}
@@ -523,14 +478,6 @@ export default function CameraApp() {
                             {t('camera.usePhoto')}
                         </button>
                     </div>
-                </div>
-            )}
-
-            {processing && (
-                <div className="camera__processing">
-                    <div className="camera__spinner" />
-                    <div className="camera__processing-title">{t('camera.processing')}</div>
-                    <div className="camera__processing-hint">{t('camera.processingHint')}</div>
                 </div>
             )}
         </div>

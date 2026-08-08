@@ -4,6 +4,8 @@ import './VideoCallScreen.css';
 import { fetchNui } from '../../../utils/fetchNui';
 import { setMuted, setSpeaker } from '../../../store/slices/callSlice';
 import { startVideoCall, stopVideoCall } from '../../../utils/videoCall';
+import { startRelaySend, stopRelaySend } from '../../../utils/videoRelay';
+import { useNuiEvent } from '../../../hooks/useNuiEvent';
 import {
     MicIcon,
     MicOffIcon,
@@ -23,7 +25,9 @@ export default function VideoCallScreen() {
     const call = useSelector((s) => s.call);
     const selfRef = useRef(null);
     const remoteRef = useRef(null);
+    const remoteImgRef = useRef(null);
     const [remoteOn, setRemoteOn] = useState(false);
+    const [relayIn, setRelayIn] = useState(false);
 
     const title = call.name || call.number || t('call.unknown');
 
@@ -36,16 +40,34 @@ export default function VideoCallScreen() {
         return () => clearInterval(id);
     }, [call.answeredAt]);
 
+    useNuiEvent('phone:video:frame', (d) => {
+        if (!d || !d.frame) return;
+        if (remoteImgRef.current) remoteImgRef.current.src = d.frame;
+        setRelayIn(true);
+        setRemoteOn(true);
+    });
+
     useEffect(() => {
         const canvas = selfRef.current;
         let stopped = false;
         let tries = 0;
+
+        const beginRelay = () => {
+            if (stopped || !canvas) return;
+            startRelaySend(canvas, (frame) =>
+                fetchNui('phone:video:frame', { callId: call.callId, frame }, {}),
+            );
+        };
 
         const begin = () => {
             if (stopped || !canvas) return;
             const mr = window.MainRender;
             if (mr && canvas) {
                 mr.renderToTarget(canvas);
+                if (call.videoForceRelay) {
+                    beginRelay();
+                    return;
+                }
                 let localStream = null;
                 try {
                     localStream = canvas.captureStream(30);
@@ -53,7 +75,6 @@ export default function VideoCallScreen() {
                     localStream = null;
                 }
                 startVideoCall({
-                    ice: call.videoIce || [],
                     role: call.videoRole || 'answer',
                     localStream,
                     onRemoteStream: (stream) => {
@@ -66,6 +87,7 @@ export default function VideoCallScreen() {
                     },
                     send: (blob) =>
                         fetchNui('phone:video:signal', { callId: call.callId, blob }, {}),
+                    onRelayNeeded: beginRelay,
                 });
                 return;
             }
@@ -75,6 +97,7 @@ export default function VideoCallScreen() {
 
         return () => {
             stopped = true;
+            stopRelaySend();
             stopVideoCall();
             if (window.MainRender) window.MainRender.stop();
         };
@@ -97,7 +120,20 @@ export default function VideoCallScreen() {
 
     return (
         <div className="vcall">
-            <video ref={remoteRef} className="vcall__remote" autoPlay playsInline muted />
+            <video
+                ref={remoteRef}
+                className="vcall__remote"
+                style={relayIn ? { display: 'none' } : undefined}
+                autoPlay
+                playsInline
+                muted
+            />
+            <img
+                ref={remoteImgRef}
+                className="vcall__remote"
+                style={relayIn ? undefined : { display: 'none' }}
+                alt=""
+            />
             {!remoteOn && (
                 <div className="vcall__waiting">
                     <div className="vcall__wait-name">{title}</div>

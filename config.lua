@@ -20,7 +20,7 @@ Config.MailDomain = 'mail.com'
 
 -- Billing
 -- A MySQL resource (Config.MySQL) is required.
-Config.BillingScript = 'qbox' -- 'esx_billing' | 'qb' | 'codem-billing' | 'qbox'
+Config.BillingScript = 'qb' -- 'esx_billing' | 'qb' | 'codem-billing' | 'qbox'
 Config.BillingTax = 0 -- informational tax % shown on a bill when the biller doesn't send one
 -- 'qb' (phone_invoices) ONLY: how the billed society/job account gets paid.
 -- ('qbox' reads phone_invoices too but pays the society via Renewed-Banking.)
@@ -115,18 +115,6 @@ Config.Ringtones = {
     { id = 'default', name = 'Default', file = 'ringtone.mp3' },
 }
 
--- Video calls (FaceTime)
--- Video travels over WebRTC (audio stays on the normal voice call). Two players
--- on the SAME machine/LAN connect with no setup. For real servers whose players
--- are on different networks, add a TURN server below (see the README,
--- "Video calls on a public server").
-Config.VideoCall = {
-    IceServers = {
-        { urls = 'stun:stun.l.google.com:19302' },
-        -- { urls = 'turn:your.turn.server:3478', username = 'user', credential = 'pass' },
-    },
-}
-
 -- Camera app
 Config.Camera = {
     provider = 'fivemanage', -- 'discord' or 'fivemanage'
@@ -140,32 +128,6 @@ Config.Camera = {
         url = 'https://api.fivemanage.com/api/v3/file',
     }
 }
-
--- Video recording audio (Camera app)
---   'off'    -> video is silent (no audio captured).
---   'self'   -> only YOUR own microphone is mixed into the video. No infra,
---               instant, works on any host (localhost included).
---   'nearby' -> captures the voices of ALL nearby players (and yours), mixed
---               into the video by a server-side ffmpeg step. Needs ffmpeg on
---               the host (VPS / dedicated). A short "Processing" screen shows
---               after you stop recording while the audio is mixed in.
-Config.VideoAudio = 'self'
-
--- How far (metres) to gather nearby microphones in 'nearby' mode.
-Config.VideoAudioRange = 12.0
-
--- Only capture a player while they are actually transmitting voice (talking).
--- Uses the game's voice/talking state, so it works with pma-voice, mumble and
--- SaltyChat. Set false to capture the microphone continuously while recording.
-Config.VideoAudioGate = true
-
--- ffmpeg, used only by 'nearby' mode to mix the audio onto the video.
--- Leave as 'ffmpeg': the script auto-detects it from the system PATH and from
--- common install locations (winget / chocolatey / /usr/bin, etc.), so this
--- works on any host without changes. Only set an absolute path here if ffmpeg
--- is installed somewhere unusual and auto-detection fails,
--- e.g. 'C:/ffmpeg/bin/ffmpeg.exe' or '/usr/bin/ffmpeg'.
-Config.FFmpegPath = 'ffmpeg'
 
 -- GIFs (Messages)
 Config.Gif = {

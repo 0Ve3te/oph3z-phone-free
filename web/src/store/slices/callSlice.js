@@ -14,7 +14,7 @@ const initialState = {
     wantsVideo: false,
     video: false,
     videoRole: null,
-    videoIce: null,
+    videoForceRelay: false,
     videoReq: null,
 };
 
@@ -74,12 +74,12 @@ const callSlice = createSlice({
                 state.video = true;
                 state.videoRole = d.role || 'answer';
                 if (d.callId != null) state.callId = d.callId;
-                state.videoIce = d.ice || [];
+                state.videoForceRelay = !!d.forceRelay;
                 state.videoReq = null;
             } else {
                 state.video = false;
                 state.videoRole = null;
-                state.videoIce = null;
+                state.videoForceRelay = false;
             }
         },
         setVideoReq(state, action) {

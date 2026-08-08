@@ -6,8 +6,6 @@ import PhonePeek from './components/Notifications/PhonePeek';
 import { useNuiEvent } from './hooks/useNuiEvent';
 import { fetchNui } from './utils/fetchNui';
 import { isEnvBrowser } from './utils/misc';
-import { startVoiceCapture, setVoiceGate, stopVoiceCapture } from './utils/voiceCapture';
-import { uploadToProvider } from './utils/upload';
 import {
     setVisible,
     setTime,
@@ -153,31 +151,6 @@ export default function App() {
         }
     });
 
-    const vrecCfgRef = useRef(null);
-    const vrecSessionRef = useRef(null);
-    useNuiEvent('phone:vrec:capture', (d) => {
-        vrecCfgRef.current = (d && d.cfg) || null;
-        vrecSessionRef.current = (d && d.sessionId) || null;
-        startVoiceCapture(!!(d && d.gate));
-    });
-    useNuiEvent('phone:vrec:gate', (d) => setVoiceGate(!!(d && d.open)));
-    useNuiEvent('phone:vrec:stop', async () => {
-        const cfg = vrecCfgRef.current;
-        const sessionId = vrecSessionRef.current;
-        vrecCfgRef.current = null;
-        vrecSessionRef.current = null;
-        const blob = await stopVoiceCapture();
-        let url = null;
-        if (blob && cfg) {
-            try {
-                url = await uploadToProvider(blob, 'voice.webm', cfg);
-            } catch (e) {
-                url = null;
-            }
-        }
-        fetchNui('phone:camera:clipReady', { sessionId, url }, null);
-    });
-
     useNuiEvent('phone:apps:external', (list) => dispatch(setExternalApps(list || [])));
 
     useNuiEvent('phone:x:live', () => dispatch(bumpLive()));
@@ -276,7 +249,14 @@ export default function App() {
 
     useNuiEvent('phone:video:start', (d) => {
         if (!d) return;
-        dispatch(setVideo({ active: true, role: d.role, callId: d.callId, ice: d.ice }));
+        dispatch(
+            setVideo({
+                active: true,
+                role: d.role,
+                callId: d.callId,
+                forceRelay: !!d.forceRelay,
+            }),
+        );
     });
 
     useNuiEvent('phone:video:stop', () => {

@@ -1,7 +1,49 @@
+const STUN_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+];
+
+const CONNECT_TIMEOUT = 8000;
+
 let pc = null;
 let sendSignal = null;
 let onRemote = null;
+let onFallback = null;
 let pending = [];
+let watchdog = null;
+let settled = false;
+
+function giveUp() {
+    if (settled) return;
+    settled = true;
+    clearTimeout(watchdog);
+    watchdog = null;
+    const cb = onFallback;
+    closePeer();
+    if (cb) cb();
+}
+
+function succeed() {
+    if (settled) return;
+    settled = true;
+    clearTimeout(watchdog);
+    watchdog = null;
+}
+
+function closePeer() {
+    if (pc) {
+        try {
+            pc.ontrack = null;
+            pc.onicecandidate = null;
+            pc.oniceconnectionstatechange = null;
+            pc.onconnectionstatechange = null;
+            pc.close();
+        } catch (e) {}
+        pc = null;
+    }
+    pending = [];
+}
 
 function handleSignal(raw) {
     if (!pc) {
@@ -33,15 +75,18 @@ function handleSignal(raw) {
     }
 }
 
-export function startVideoCall({ ice, role, localStream, onRemoteStream, send }) {
+export function startVideoCall({ role, localStream, onRemoteStream, send, onRelayNeeded }) {
     stopVideoCall();
     sendSignal = send;
     onRemote = onRemoteStream;
+    onFallback = onRelayNeeded;
+    settled = false;
 
     try {
-        pc = new RTCPeerConnection({ iceServers: Array.isArray(ice) ? ice : [] });
+        pc = new RTCPeerConnection({ iceServers: STUN_SERVERS });
     } catch (e) {
         console.error('[videoCall] RTCPeerConnection unavailable', e);
+        giveUp();
         return;
     }
 
@@ -55,6 +100,16 @@ export function startVideoCall({ ice, role, localStream, onRemoteStream, send })
         if (e.candidate && sendSignal)
             sendSignal(JSON.stringify({ kind: 'ice', candidate: e.candidate }));
     };
+    const check = () => {
+        if (!pc) return;
+        const st = pc.connectionState || pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') succeed();
+        else if (st === 'failed') giveUp();
+    };
+    pc.oniceconnectionstatechange = check;
+    pc.onconnectionstatechange = check;
+
+    watchdog = setTimeout(giveUp, CONNECT_TIMEOUT);
 
     if (role === 'offer') {
         pc.createOffer({ offerToReceiveVideo: true })
@@ -77,15 +132,11 @@ export function onVideoSignal(blob) {
 }
 
 export function stopVideoCall() {
-    if (pc) {
-        try {
-            pc.ontrack = null;
-            pc.onicecandidate = null;
-            pc.close();
-        } catch (e) {}
-        pc = null;
-    }
-    pending = [];
+    clearTimeout(watchdog);
+    watchdog = null;
+    settled = true;
+    closePeer();
     sendSignal = null;
     onRemote = null;
+    onFallback = null;
 }

@@ -1,6 +1,15 @@
 Phone = Phone or {}
 Phone.videoCall = nil
 
+-- Dont touch if you dont know what you are doing.
+-- true = always send video through the server instead of trying a direct
+-- connection first. Only useful for testing that path on one machine.
+local FORCE_RELAY = false
+
+local RELAY_BPS = 900000
+local RELAY_MIN_GAP = 100
+local lastFrameSent = 0
+
 local HEAD_BONE = 31086
 local vcCam = nil
 local vcFront = true
@@ -95,7 +104,7 @@ local function startVideoCall(callId, role)
     SendNUIMessage({ action = 'phone:video:start', data = {
         callId = callId,
         role = role,
-        ice = (Config.VideoCall and Config.VideoCall.IceServers) or {},
+        forceRelay = FORCE_RELAY == true,
     } })
 end
 
@@ -136,6 +145,11 @@ RegisterNetEvent('oph3z-phone:video:signal', function(callId, blob)
     SendNUIMessage({ action = 'phone:video:signal', data = { callId = callId, blob = blob } })
 end)
 
+RegisterNetEvent('oph3z-phone:video:frame', function(callId, frame)
+    if not Phone.videoCall or Phone.videoCall.callId ~= callId then return end
+    SendNUIMessage({ action = 'phone:video:frame', data = { frame = frame } })
+end)
+
 RegisterNetEvent('oph3z-phone:video:request', function(data)
     SendNUIMessage({ action = 'phone:video:request', data = { callId = data and data.callId } })
 end)
@@ -155,6 +169,17 @@ end)
 RegisterNUICallback('phone:video:signal', function(data, cb)
     if data and data.callId then
         TriggerServerEvent('oph3z-phone:video:signal', data.callId, data.blob)
+    end
+    cb('ok')
+end)
+
+RegisterNUICallback('phone:video:frame', function(data, cb)
+    if Phone.videoCall and data and data.callId and data.frame then
+        local now = GetGameTimer()
+        if now - lastFrameSent >= RELAY_MIN_GAP then
+            lastFrameSent = now
+            TriggerLatentServerEvent('oph3z-phone:video:frame', RELAY_BPS, data.callId, data.frame)
+        end
     end
     cb('ok')
 end)

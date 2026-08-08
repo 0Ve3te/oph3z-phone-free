@@ -492,6 +492,19 @@ RegisterNetEvent('oph3z-phone:video:signal', function(callId, blob)
     TriggerClientEvent('oph3z-phone:video:signal', otherParty(call, src), callId, blob)
 end)
 
+local frameLast = {}
+
+RegisterNetEvent('oph3z-phone:video:frame', function(callId, frame)
+    local src = source
+    local call = activeCalls[callId]
+    if not call or (src ~= call.caller and src ~= call.callee) then return end
+    if type(frame) ~= 'string' or #frame > 131072 then return end
+    local now = GetGameTimer()
+    if now - (frameLast[src] or 0) < 80 then return end
+    frameLast[src] = now
+    TriggerLatentClientEvent('oph3z-phone:video:frame', otherParty(call, src), 900000, callId, frame)
+end)
+
 RegisterNetEvent('oph3z-phone:video:request', function(callId)
     local src = source
     local call = activeCalls[callId]
@@ -565,6 +578,7 @@ RegisterNetEvent('oph3z-phone:call:speaker', function(callId, on)
 end)
 
 AddEventHandler('playerDropped', function()
+    frameLast[source] = nil
     local callId = playerCall[source]
     if callId then endCall(callId, 'hangup') end
 end)
