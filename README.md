@@ -1,6 +1,6 @@
 # oph3z-phone
 
-A custom, iPhone-style phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a full set of apps, calls, messages, a camera, music, a social app and more, all built to feel like a real smartphone.
+A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a full set of apps, calls, messages, a camera, music, a social app and more, all built to feel like a real smartphone.
 
 > This is a beta release. Please read the [Beta and feedback](#beta-and-feedback) part before reporting anything.
 
@@ -16,16 +16,16 @@ A custom, iPhone-style phone for FiveM. It works on ESX, QBCore and Qbox, and co
 
 ## Features
 
-The phone looks and feels like an iPhone. It scales to any screen size and has a lock screen with a live clock, the date and your notifications, a home screen with apps you can move around, a control center and a dynamic island. There is also a walk mode so you can move around while using it, and the whole interface is available in English and Turkish, with more languages coming later.
+It scales to any screen size and has a lock screen with a live clock, the date and your notifications, a home screen with apps you can move around, a control center and a dynamic island. There is also a walk mode so you can move around while using it, and the whole interface is available in English and Turkish, with more languages coming later.
 
 You can open the phone with a key (F1 by default), a command, or as an inventory item.
 
 Apps included:
 
 - **Phone** — real voice calls through pma-voice. Contacts, favorites, recents, keypad, ringtones, speaker mode, block list, FaceTime video calls.
-- **Messages** — iMessage-style chats. Send/request money, GIFs, voice notes, photos, videos, live location, group chats, reactions.
+- **Messages** — Chats. Send/request money, GIFs, voice notes, photos, videos, live location, group chats, reactions.
 - **Camera** — front and back camera. Photo, video, zoom, walk while filming, records your voice.
-- **Photos** — your gallery. Favorites, full-screen viewer, AirDrop to people nearby.
+- **Photos** — your gallery. Favorites, full-screen viewer, share to people nearby.
 - **Wallet** — your bank on the phone. Balance, send money, transactions, pay bills.
 - **Mail** — every player gets a real email address. Inbox, sent, attachments, system mail.
 - **Maps** — live GPS map. Saved places, waypoints, share your location.
