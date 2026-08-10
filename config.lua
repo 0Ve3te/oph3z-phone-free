@@ -3,7 +3,7 @@ Config = {}
 Config.Debug = false -- prints extra info to console
 Config.DataFolder = 'data' -- Dont touch if you dont know what you are doing
 
-Config.Framework = 'qb' -- esx, oldesx, qb, oldqb, qbox
+Config.Framework = 'qbox' -- esx, oldesx, qb, oldqb, qbox
 Config.MySQL = 'oxmysql' -- oxmysql, ghmattimysql, mysql-async
 Config.Inventory = 'ox_inventory' -- ox_inventory, qb-inventory, qs-inventory, codem-inventory
 
@@ -45,7 +45,7 @@ Config.DefaultSettings = {
     wallpaper = 'blackTitanium', -- preset key (see WALLPAPER_PRESETS) or a custom URL
     brightness = 100, -- screen brightness (Control Center, 20-100)
     volume = 70, -- media volume (Control Center / Music app)
-    airdrop = false, -- AirDrop receiving toggle (Control Center)
+    sharedrop = false, -- ShareDrop receiving toggle (Control Center)
     airplane = false, -- airplane mode (unreachable + can't call)
     scale = 85, -- phone size on screen (75-100; Display & Brightness)
     notifSound = true, -- play a sound on new notifications

@@ -1390,7 +1390,7 @@ export default function SettingsApp() {
     const pruneLayers = () => setLayers((cur) => (cur.length > 1 ? cur.slice(-1) : cur));
     const identity = useSelector((s) => s.phone.identity);
     const airplane = useSelector((s) => s.settings.airplane);
-    const airdrop = useSelector((s) => s.settings.airdrop);
+    const airdrop = useSelector((s) => s.settings.sharedrop);
     const launchTab = useSelector((s) => s.phone.launchTab);
 
     const name = identity.name || t('settings.myProfile');
@@ -1523,7 +1523,7 @@ export default function SettingsApp() {
                             }
                             label={t('settings.airdrop')}
                             on={airdrop}
-                            onChange={(v) => dispatch(saveSetting('airdrop', v))}
+                            onChange={(v) => dispatch(saveSetting('sharedrop', v))}
                         />
                     </div>
 

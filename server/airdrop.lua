@@ -29,7 +29,7 @@ local function isReceiving(src)
     local cid = cidOf(src)
     if not cid then return false end
     local doc = DB.LoadOrCreate(cid)
-    if not (doc.settings and doc.settings.airdrop == true) then return false end
+    if not (doc.settings and doc.settings.sharedrop == true) then return false end
     if AirdropCfg.RequirePhone and not phoneOpen[src] then return false end
     return true
 end

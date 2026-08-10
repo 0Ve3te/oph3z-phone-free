@@ -178,7 +178,7 @@ export default function ControlCenter() {
     const t = useT();
     const open = useSelector((s) => s.phone.controlCenterOpen);
     const airplane = useSelector((s) => s.settings.airplane);
-    const airdrop = useSelector((s) => s.settings.airdrop);
+    const airdrop = useSelector((s) => s.settings.sharedrop);
     const brightness = useSelector((s) => s.settings.brightness);
     const volume = useSelector((s) => s.settings.volume);
     const flashlightOn = useSelector((s) => s.phone.flashlightOn);
@@ -200,7 +200,7 @@ export default function ControlCenter() {
     );
 
     const toggleAirplane = () => dispatch(setAirplane(!airplane));
-    const toggleAirdrop = () => dispatch(saveSetting('airdrop', !airdrop));
+    const toggleAirdrop = () => dispatch(saveSetting('sharedrop', !airdrop));
     const toggleFlashlight = () => {
         const on = !flashlightOn;
         dispatch(setFlashlight(on));

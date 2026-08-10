@@ -7,7 +7,7 @@ const initialState = {
     brightness: 100,
     scale: 100,
     volume: 70,
-    airdrop: false,
+    sharedrop: false,
     airplane: false,
     notifSound: true,
     notifMaster: true,
