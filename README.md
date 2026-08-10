@@ -100,8 +100,8 @@ The purpose of this license is to allow the community to use, improve, and build
 <img width="310" height="642" alt="lockscreen" src="https://github.com/user-attachments/assets/464b0608-c171-4f2f-941b-9de0ebc3f2d1" />
 <img width="310" height="642" alt="homescreen" src="https://github.com/user-attachments/assets/f6516274-218c-44de-88f8-f3a8bcac2656" />
 <img width="310" height="642" alt="homescreen2" src="https://github.com/user-attachments/assets/a1d25c0c-a6c1-4732-9afa-5d63ae8d8589" />
-<img width="310" height="642" alt="3 - homescreen 3" src="https://github.com/user-attachments/assets/131cc61a-26fd-40d5-ab4b-4e5aa2669e3f" />
-<img width="310" height="642" alt="4 - settings" src="https://github.com/user-attachments/assets/d52997a6-f92f-4067-b983-51c2b3fe5df3" />
+<img width="310" height="642" alt="controlcenter" src="https://github.com/user-attachments/assets/c446a68f-3119-4a80-aa4a-9f8e517f8508" />
+<img width="310" height="642" alt="settings" src="https://github.com/user-attachments/assets/e8acd8b4-f0a5-4328-aa2a-c3d78cc23fae" />
 <img width="310" height="642" alt="5 - phones" src="https://github.com/user-attachments/assets/463a9a0a-3ce5-4926-a4ae-a9b91afeadc0" />
 <img width="310" height="642" alt="6 - messages" src="https://github.com/user-attachments/assets/5fef8654-f02a-4028-864b-b81e2bb4a3da" />
 <img width="310" height="642" alt="7 - camera" src="https://github.com/user-attachments/assets/ff922ee4-06de-4ec3-84cf-f86783d51fc6" />
