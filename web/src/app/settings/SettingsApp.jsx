@@ -26,7 +26,7 @@ import { useAvailableApps } from '../useAvailableApps';
 import { WALLPAPER_PRESETS, isWallpaperUrl } from '../../config/phone.config';
 import { useT } from '../../i18n/useT';
 
-const WIFI_NAME = 'iPhone';
+const WIFI_NAME = 'oPhone';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 const Chevron = () => (

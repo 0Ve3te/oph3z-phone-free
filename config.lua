@@ -3,7 +3,7 @@ Config = {}
 Config.Debug = false -- prints extra info to console
 Config.DataFolder = 'data' -- Dont touch if you dont know what you are doing
 
-Config.Framework = 'qbox' -- esx, oldesx, qb, oldqb, qbox
+Config.Framework = 'qb' -- esx, oldesx, qb, oldqb, qbox
 Config.MySQL = 'oxmysql' -- oxmysql, ghmattimysql, mysql-async
 Config.Inventory = 'ox_inventory' -- ox_inventory, qb-inventory, qs-inventory, codem-inventory
 
@@ -20,16 +20,16 @@ Config.MailDomain = 'mail.com'
 
 -- Billing
 -- A MySQL resource (Config.MySQL) is required.
-Config.BillingScript = 'qb' -- 'esx_billing' | 'qb' | 'codem-billing' | 'qbox'
+Config.BillingScript = 'qbox' -- 'esx_billing' | 'qb' | 'codem-billing' | 'qbox'
 Config.BillingTax = 0 -- informational tax % shown on a bill when the biller doesn't send one
 -- 'qb' (phone_invoices) ONLY: how the billed society/job account gets paid.
 -- ('qbox' reads phone_invoices too but pays the society via Renewed-Banking.)
 Config.QBBanking = true -- true = qb-banking (new management), false = qb-management (legacy)
 Config.QBCreateJobAccount = false -- qb-banking: auto-create the society account if it is missing
 
-Config.Airdrop = {
+Config.Sharedrop = {
     Range = 8.0, -- metres: who counts as "nearby" when sharing
-    MaxPhotos = 20, -- max photos/videos in a single AirDrop
+    MaxPhotos = 20, -- max photos/videos in a single ShareDrop
     RequirePhone = false, -- true = receiver must have their phone open to be discoverable
 }
 

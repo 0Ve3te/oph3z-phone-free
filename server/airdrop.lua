@@ -1,4 +1,4 @@
-local AirdropCfg = Config.Airdrop or {}
+local AirdropCfg = Config.Sharedrop or {}
 local RANGE      = AirdropCfg.Range or 8.0
 local MAX_PHOTOS = AirdropCfg.MaxPhotos or 20
 local phoneOpen = {}
