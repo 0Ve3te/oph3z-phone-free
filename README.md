@@ -34,7 +34,7 @@ Apps included:
 - **Settings** — wallpaper, brightness, phone size, language, ringtones, profile photo.
 - **Twexa** — social media app. Post, follow, reply, repost, likes, hashtags, mentions, trending, verified badges.
 - **Yellow Pages** — buy and sell in the city. Cars, houses, items, photos, prices, call or message the seller.
-- **Music** — real songs from YouTube. Search, playlists, liked songs, and a speaker mode so everyone around you hears it too.
+- **Music** — Search, playlists, liked songs, and a speaker mode so everyone around you hears it too.
 - **App Store** — install and uninstall apps.
 
 This already covers all the base features you need to use a phone in roleplay, nothing important is missing. I also have a few more custom apps in mind that I will build and add to the phone over time.
