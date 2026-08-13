@@ -9,7 +9,6 @@ A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a ful
 - Interface: React 18, Redux Toolkit, Vite, and plain CSS
 - Game side: Lua
 - Storage: JSON files, one per player (SQL is only used for billing)
-- Video calls: WebRTC
 
 ## Preview
 ### [YouTube](https://youtu.be/o3fk0IWO9GM?si=tDGjQTyXOfKsAAxP)
