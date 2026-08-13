@@ -11,7 +11,6 @@ import calculatorIcon from '../assets/icons/apps/calculator.png';
 import appstoreIcon from '../assets/icons/apps/appstore.png';
 import twexaIcon from '../assets/icons/apps/twexa.png';
 import marketplaceIcon from '../assets/icons/apps/yellowpages.png';
-import musicIcon from '../assets/icons/apps/music.png';
 
 import PhoneApp from './phone/PhoneApp';
 import PhotosApp from './photos/PhotosApp';
@@ -26,7 +25,6 @@ import MailApp from './mail/MailApp';
 import WalletApp from './wallet/WalletApp';
 import TwexaApp from './twexa/TwexaApp';
 import MarketApp from './marketplace/MarketApp';
-import MusicApp from './music/MusicApp';
 
 export const APPS = {
     call: { id: 'call', name: 'Phone', icon: callIcon, component: PhoneApp },
@@ -52,7 +50,6 @@ export const APPS = {
         icon: marketplaceIcon,
         component: MarketApp,
     },
-    music: { id: 'music', name: 'Music', icon: musicIcon, component: MusicApp },
 };
 
 export const getApp = (id) => APPS[id] || null;

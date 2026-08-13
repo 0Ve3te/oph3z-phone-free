@@ -282,7 +282,7 @@ export default function ControlCenter() {
                         disabled={!hasTrack || !music.duration}
                         onChange={(v) => {
                             dispatch(setPosition(v));
-                            fetchNui('phone:spotify:seek', { position: v }, {});
+                            fetchNui('phone:media:command', { action: 'seek', value: v }, {});
                         }}
                     />
                     <span className="cc-music__time cc-music__time--end">
@@ -296,21 +296,21 @@ export default function ControlCenter() {
                     <button
                         className="cc-music__btn"
                         disabled={!hasTrack}
-                        onClick={() => fetchNui('phone:spotify:prev', {}, {})}
+                        onClick={() => fetchNui('phone:media:command', { action: 'prev' }, {})}
                     >
                         <PrevGlyph />
                     </button>
                     <button
                         className="cc-music__btn cc-music__btn--play"
                         disabled={!hasTrack}
-                        onClick={() => fetchNui('phone:spotify:toggle', {}, {})}
+                        onClick={() => fetchNui('phone:media:command', { action: 'toggle' }, {})}
                     >
                         {music.playing ? <PauseGlyph /> : <PlayGlyph />}
                     </button>
                     <button
                         className="cc-music__btn"
                         disabled={!hasTrack}
-                        onClick={() => fetchNui('phone:spotify:next', {}, {})}
+                        onClick={() => fetchNui('phone:media:command', { action: 'next' }, {})}
                     >
                         <NextGlyph />
                     </button>

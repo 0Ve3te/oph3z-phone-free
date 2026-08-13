@@ -11,7 +11,7 @@ export function relTime(ts) {
 }
 
 export function notifIcon(notif) {
-    if (notif.icon && /^(https?:|\.|data:|\/)/.test(notif.icon)) return notif.icon;
+    if (notif.icon && /^(https?:|nui:|\.|data:|\/)/.test(notif.icon)) return notif.icon;
     const app = getApp(notif.app);
     return app ? app.icon : null;
 }

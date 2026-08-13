@@ -20,7 +20,7 @@ import AlarmRing from '../Clock/AlarmRing';
 import AlertDialog from '../AlertDialog/AlertDialog';
 import InputDialog from '../InputDialog/InputDialog';
 import ControlCenter from '../ControlCenter/ControlCenter';
-import MusicIsland from '../../app/music/MusicIsland';
+import NowPlayingIsland from '../NowPlaying/NowPlayingIsland';
 
 export default function Phone() {
     const locked = useSelector((s) => s.phone.locked);
@@ -108,7 +108,7 @@ export default function Phone() {
                 <TimerIsland />
                 <AlarmRing />
 
-                {!inCall && <MusicIsland />}
+                {!inCall && <NowPlayingIsland />}
 
                 <CallOverlay />
 

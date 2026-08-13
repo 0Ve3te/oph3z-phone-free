@@ -4,10 +4,10 @@ import { fetchNui } from '../../utils/fetchNui';
 import { fmtTime, gradientFor } from './util';
 import { PlayIcon, PauseIcon, NextIcon, PrevIcon, NoteIcon } from './icons';
 
-export default function LockMusicWidget() {
+const command = (action, value) => fetchNui('phone:media:command', { action, value }, {});
+
+export default function LockNowPlaying() {
     const music = useSelector((s) => s.music);
-    const hasNext = useSelector((s) => s.spotify.hasNext);
-    const hasPrev = useSelector((s) => s.spotify.hasPrev);
     const [seek, setSeek] = useState(null);
 
     const [active, setActive] = useState(() => music.playing);
@@ -21,7 +21,7 @@ export default function LockMusicWidget() {
     const pos = seek != null ? seek : music.position;
     const remain = Math.max(0, dur - pos);
     const commit = (v) => {
-        fetchNui('phone:spotify:seek', { position: v }, {});
+        command('seek', v);
         setSeek(null);
     };
 
@@ -60,13 +60,13 @@ export default function LockMusicWidget() {
             </div>
 
             <div className="lockmusic__ctl">
-                <button onClick={() => fetchNui('phone:spotify:prev', {}, {})} disabled={!hasPrev}>
+                <button onClick={() => command('prev')} disabled={!music.hasPrev}>
                     <PrevIcon size={26} />
                 </button>
-                <button onClick={() => fetchNui('phone:spotify:toggle', {}, {})}>
+                <button onClick={() => command('toggle')}>
                     {music.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
                 </button>
-                <button onClick={() => fetchNui('phone:spotify:next', {}, {})} disabled={!hasNext}>
+                <button onClick={() => command('next')} disabled={!music.hasNext}>
                     <NextIcon size={26} />
                 </button>
             </div>

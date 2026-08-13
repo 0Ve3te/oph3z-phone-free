@@ -35,6 +35,10 @@ export function useAvailableApps() {
                 deletable: a.deletable !== false,
                 place: a.place || 'grid',
                 url: a.url,
+                developer: a.developer,
+                description: a.description,
+                headerImage: a.headerImage,
+                swiperItems: a.swiperItems,
             });
         }
         const map = {};

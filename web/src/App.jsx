@@ -45,8 +45,7 @@ import {
     receiveIncoming as walletIncoming,
     receiveBill,
 } from './store/slices/walletSlice';
-import { setPlaying as setMusicPlaying, clearTrack } from './store/slices/musicSlice';
-import { applyTrack, applyTick, clearNow, loadSpotifyState } from './store/slices/spotifySlice';
+import { setNowPlaying } from './store/slices/musicSlice';
 
 export default function App() {
     const dispatch = useDispatch();
@@ -85,8 +84,6 @@ export default function App() {
             'calc-key-in',
             'mail-fade-in',
             'mail-row-in',
-            'sp-fade-in',
-            'sp-row-in',
             'ph-grid-in',
             'ph-viewer-in',
             'ph-stage-in',
@@ -140,7 +137,7 @@ export default function App() {
             dispatch(loadClock());
             dispatch(loadMail());
             dispatch(loadWallet());
-            dispatch(loadSpotifyState());
+            fetchNui('phone:media:state', {}, null).then((np) => dispatch(setNowPlaying(np || null)));
         } else {
             dispatch(setVisible(false));
             dispatch(setLightbox(null));
@@ -169,22 +166,10 @@ export default function App() {
 
     useNuiEvent('phone:toast', (d) => dispatch(pushToast(d)));
 
-    useNuiEvent('phone:spotify:track', (d) => d && dispatch(applyTrack(d)));
-    useNuiEvent('phone:spotify:tick', (d) => d && dispatch(applyTick(d)));
-    useNuiEvent('phone:spotify:playing', (d) => d && dispatch(setMusicPlaying(!!d.playing)));
-    useNuiEvent('phone:spotify:stopped', () => {
-        dispatch(clearTrack());
-        dispatch(clearNow());
-    });
-
+    useNuiEvent('phone:media:nowplaying', (d) => dispatch(setNowPlaying(d || null)));
     const mediaVolume = useSelector((s) => s.settings.volume);
-    const volInit = useRef(true);
     useEffect(() => {
-        if (volInit.current) {
-            volInit.current = false;
-            return;
-        }
-        fetchNui('phone:spotify:setVolume', { volume: mediaVolume }, {});
+        fetchNui('phone:media:volume', { volume: mediaVolume }, {});
     }, [mediaVolume]);
 
     useNuiEvent('phone:airdrop:incoming', (transfer) => {
@@ -228,7 +213,7 @@ export default function App() {
         const prev = callPhaseRef.current;
 
         if (data.type === 'incoming' || data.type === 'outgoing' || data.type === 'active') {
-            if (prev === null) fetchNui('phone:spotify:pauseFor', {}, {});
+            if (prev === null) fetchNui('phone:media:command', { action: 'pauseFor' }, {});
             callPhaseRef.current = data.type;
             dispatch(applyCall(data));
             return;
@@ -238,7 +223,7 @@ export default function App() {
             const unansweredIncoming = prev === 'incoming';
             callPhaseRef.current = null;
             dispatch(loadPhoneState());
-            fetchNui('phone:spotify:resumeAuto', {}, {});
+            fetchNui('phone:media:command', { action: 'resumeAuto' }, {});
             if (unansweredIncoming || !visible) dispatch(clearCall());
             else dispatch(applyCall(data));
             return;

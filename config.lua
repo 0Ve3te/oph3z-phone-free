@@ -83,14 +83,6 @@ Config.Apps = {
         place = 'grid', 
         store = true,
         description = 'Buy and sell across the city. Post cars, houses and items with photos, set your price and let buyers call or message you directly.',
-    },
-
-    {
-        id = 'music',
-        label = 'Music',
-        place = 'grid',
-        store = true,
-        description = 'Millions of songs, all in one place. Search, build playlists, share tracks with friends and play out loud so everyone nearby can listen with you.',
     }
 }
 
@@ -113,30 +105,4 @@ Config.RingtoneUrl = 'https://cfx-nui-xsound/html/sounds/ringtone.mp3'
 -- Ringtones
 Config.Ringtones = {
     { id = 'default', name = 'Default', file = 'ringtone.mp3' },
-}
-
--- Camera app
-Config.Camera = {
-    provider = 'fivemanage', -- 'discord' or 'fivemanage'
-    
-    discord = {
-        webhook = '',
-    },
-    
-    fivemanage = {
-        apiKey = '',
-        url = 'https://api.fivemanage.com/api/v3/file',
-    }
-}
-
--- GIFs (Messages)
-Config.Gif = {
-    apiKey = '', -- paste your GIPHY API key here
-}
-
--- Music app / Spotify
-Config.Music = {
-    apiKey = '', -- YouTube Data API v3 key: https://console.cloud.google.com
-    AllowNearby = true, -- let players broadcast to nearby players (in-app speaker toggle)
-    NearbyRange = 12.0, -- metres nearby players can hear the music
 }

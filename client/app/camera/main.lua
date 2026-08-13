@@ -165,7 +165,7 @@ end
 
 RegisterNUICallback('phone:camera:enter', function(_, cb)
     enterCamera()
-    cb({ camera = Config.Camera })
+    cb({ camera = GetMediaConfig() })
 end)
 
 RegisterNUICallback('phone:camera:exit', function(_, cb)

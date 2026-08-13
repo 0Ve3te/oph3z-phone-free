@@ -7,6 +7,7 @@ import { pushToast } from '../../store/slices/toastSlice';
 import { clearNotifsFor } from '../../store/slices/notificationsSlice';
 import { openShare, clearDeliver } from '../../store/slices/airdropSlice';
 import { finishAppShare, cancelAppShare } from '../../store/slices/shareSlice';
+import { saveSettingLive } from '../../store/slices/settingsSlice';
 import ExternalShareSheet from './ExternalShareSheet';
 import './ExternalApp.css';
 
@@ -22,6 +23,7 @@ export default function ExternalApp({ app }) {
     const identity = useSelector((s) => s.phone.identity);
     const language = useSelector((s) => s.settings.language);
     const deliver = useSelector((s) => s.airdrop.deliver);
+    const nowPlaying = useSelector((s) => s.music);
     const deliverRef = useRef(deliver);
     deliverRef.current = deliver;
     const shareReq = useSelector((s) => s.share.request);
@@ -62,6 +64,10 @@ export default function ExternalApp({ app }) {
         deliverAirdrop();
         postShareRequest();
     };
+
+    useEffect(() => {
+        if (nowPlaying.appId === app.id) postToApp({ type: 'oph3z:nowplaying', data: nowPlaying });
+    }, [nowPlaying, app.id]);
 
     useEffect(() => {
         postToApp({ type: 'oph3z:language', language });
@@ -107,6 +113,9 @@ export default function ExternalApp({ app }) {
                         },
                     }),
                 );
+            } else if (d.type === 'oph3z:setVolume') {
+                const v = Math.max(0, Math.min(100, Number(d.volume) || 0));
+                dispatch(saveSettingLive('volume', v));
             } else if (d.type === 'oph3z:share') {
                 setShareItem(d.item || {});
             } else if (d.type === 'oph3z:shareResult') {

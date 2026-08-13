@@ -1,6 +1,6 @@
 # oph3z-phone
 
-A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a full set of apps, calls, messages, a camera, music, a social app and more, all built to feel like a real smartphone.
+A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a full set of apps, calls, messages, a camera, a social app and more, all built to feel like a real smartphone.
 
 > This is a beta release. Please read the [Beta and feedback](#beta-and-feedback) part before reporting anything.
 
@@ -11,7 +11,7 @@ A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a ful
 - Storage: JSON files, one per player (SQL is only used for billing)
 - Video calls: WebRTC
 
-## Video
+## Preview
 ### [YouTube](https://youtu.be/o3fk0IWO9GM?si=tDGjQTyXOfKsAAxP)
 
 ## Features
@@ -34,7 +34,6 @@ Apps included:
 - **Settings** — wallpaper, brightness, phone size, language, ringtones, profile photo.
 - **Twexa** — social media app. Post, follow, reply, repost, likes, hashtags, mentions, trending, verified badges.
 - **Yellow Pages** — buy and sell in the city. Cars, houses, items, photos, prices, call or message the seller.
-- **Music** — Search, playlists, liked songs, and a speaker mode so everyone around you hears it too.
 - **App Store** — install and uninstall apps.
 
 This already covers all the base features you need to use a phone in roleplay, nothing important is missing. I also have a few more custom apps in mind that I will build and add to the phone over time.
@@ -114,4 +113,3 @@ The purpose of this license is to allow the community to use, improve, and build
 <img width="310" height="642" alt="appstore" src="https://github.com/user-attachments/assets/afce49ab-c309-46fb-afbd-66b2eee60a39" />
 <img width="310" height="642" alt="twexa" src="https://github.com/user-attachments/assets/6b3da3b0-10da-47b1-a12d-28fa1a62e1a4" />
 <img width="310" height="642" alt="yellowpages" src="https://github.com/user-attachments/assets/6fd994c0-2387-42ff-bcf2-66a0ba6f26e2" />
-<img width="310" height="642" alt="17 - music" src="https://github.com/user-attachments/assets/e368f9b1-c265-4656-a864-a01f1ab52790" />

@@ -47,6 +47,14 @@ RegisterCallback('oph3z-phone:server:saveSettings', function(source, patch)
     return DB.Save(citizenid, doc)
 end)
 
+RegisterCallback('oph3z-phone:server:media:config', function()
+    return (ServerConfig and ServerConfig.Camera) or {}
+end)
+
+RegisterCallback('oph3z-phone:server:gif:config', function()
+    return (ServerConfig and ServerConfig.Gif) or {}
+end)
+
 local function clean(value, maxLen)
     if type(value) ~= 'string' then return '' end
     value = value:gsub('^%s+', ''):gsub('%s+$', '')

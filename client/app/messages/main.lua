@@ -1,9 +1,9 @@
 RegisterNUICallback('phone:media:config', function(_, cb)
-    cb(Config.Camera or {})
+    cb(GetMediaConfig())
 end)
 
 RegisterNUICallback('phone:gif:config', function(_, cb)
-    cb(Config.Gif or {})
+    cb(GetGifConfig())
 end)
 
 RegisterNUICallback('phone:messages:threads', function(_, cb)

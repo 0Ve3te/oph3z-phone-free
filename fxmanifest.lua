@@ -21,6 +21,7 @@ client_scripts {
 }
 
 server_scripts {
+    'server_config.lua',
     'server/utilities.lua',
     'server/*.lua',
     'server/app/**/*.lua',

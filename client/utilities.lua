@@ -57,3 +57,19 @@ function HasPhoneItem()
     end
     return TriggerCallback('oph3z-phone:server:hasItem') == true
 end
+
+local mediaConfig, gifConfig
+
+function GetMediaConfig()
+    if not mediaConfig then
+        mediaConfig = TriggerCallback('oph3z-phone:server:media:config') or {}
+    end
+    return mediaConfig
+end
+
+function GetGifConfig()
+    if not gifConfig then
+        gifConfig = TriggerCallback('oph3z-phone:server:gif:config') or {}
+    end
+    return gifConfig
+end

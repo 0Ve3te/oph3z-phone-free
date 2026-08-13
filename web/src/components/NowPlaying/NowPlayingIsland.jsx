@@ -1,48 +1,54 @@
 import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import './NowPlaying.css';
 import { fetchNui } from '../../utils/fetchNui';
 import { openApp, unlock } from '../../store/slices/phoneSlice';
 import { fmtTime, gradientFor } from './util';
 import { PlayIcon, PauseIcon, NextIcon, PrevIcon, NoteIcon, Waveform } from './icons';
 
-export default function MusicIsland() {
+const command = (action, value) => fetchNui('phone:media:command', { action, value }, {});
+
+export default function NowPlayingIsland() {
     const dispatch = useDispatch();
     const music = useSelector((s) => s.music);
     const activeApp = useSelector((s) => s.phone.activeApp);
     const locked = useSelector((s) => s.phone.locked);
     const inCall = useSelector((s) => !!s.call.state);
-    const hasNext = useSelector((s) => s.spotify.hasNext);
-    const hasPrev = useSelector((s) => s.spotify.hasPrev);
     const [expanded, setExpanded] = useState(false);
 
     const hidden =
-        !music.title || activeApp === 'music' || locked || inCall || (!music.playing && !expanded);
+        !music.title ||
+        (music.appId && activeApp === music.appId) ||
+        locked ||
+        inCall ||
+        (!music.playing && !expanded);
     useEffect(() => {
         if (hidden) setExpanded(false);
     }, [hidden]);
     if (hidden) return null;
 
-    const openApp_ = () => {
+    const openOwner = () => {
+        if (!music.appId) return;
         dispatch(unlock());
-        dispatch(openApp('music'));
+        dispatch(openApp(music.appId));
     };
     const toggle = (e) => {
         e.stopPropagation();
-        fetchNui('phone:spotify:toggle', {}, {});
+        command('toggle');
     };
     const next = (e) => {
         e.stopPropagation();
-        fetchNui('phone:spotify:next', {}, {});
+        command('next');
     };
     const prev = (e) => {
         e.stopPropagation();
-        fetchNui('phone:spotify:prev', {}, {});
+        command('prev');
     };
     const pct = music.duration ? Math.min(100, (music.position / music.duration) * 100) : 0;
 
     const Art = ({ size }) => (
         <span
-            className="sp-isl__art"
+            className="np-isl__art"
             style={{
                 width: size,
                 height: size,
@@ -59,9 +65,9 @@ export default function MusicIsland() {
 
     if (!expanded) {
         return (
-            <div className="sp-isl sp-isl--compact" onClick={() => setExpanded(true)}>
+            <div className="np-isl np-isl--compact" onClick={() => setExpanded(true)}>
                 <Art size="1.5em" />
-                <span className="sp-isl__wave">
+                <span className="np-isl__wave">
                     <Waveform size={12} on={music.playing} />
                 </span>
             </div>
@@ -70,35 +76,35 @@ export default function MusicIsland() {
 
     return (
         <>
-            <div className="sp-isl__backdrop" onClick={() => setExpanded(false)} />
-            <div className="sp-isl sp-isl--expanded">
-                <div className="sp-isl__top" onClick={openApp_}>
+            <div className="np-isl__backdrop" onClick={() => setExpanded(false)} />
+            <div className="np-isl np-isl--expanded">
+                <div className="np-isl__top" onClick={openOwner}>
                     <Art size="3.1em" />
-                    <div className="sp-isl__meta">
-                        <div className="sp-isl__title">{music.title}</div>
-                        <div className="sp-isl__artist">{music.artist || '—'}</div>
+                    <div className="np-isl__meta">
+                        <div className="np-isl__title">{music.title}</div>
+                        <div className="np-isl__artist">{music.artist || '—'}</div>
                     </div>
-                    <span className="sp-isl__wave sp-isl__wave--big">
+                    <span className="np-isl__wave np-isl__wave--big">
                         <Waveform size={24} on={music.playing} />
                     </span>
                 </div>
 
-                <div className="sp-isl__track">
-                    <span className="sp-isl__fill" style={{ width: `${pct}%` }} />
+                <div className="np-isl__track">
+                    <span className="np-isl__fill" style={{ width: `${pct}%` }} />
                 </div>
-                <div className="sp-isl__times">
+                <div className="np-isl__times">
                     <span>{fmtTime(music.position)}</span>
                     <span>{fmtTime(music.duration)}</span>
                 </div>
 
-                <div className="sp-isl__ctl">
-                    <button onClick={prev} disabled={!hasPrev}>
+                <div className="np-isl__ctl">
+                    <button onClick={prev} disabled={!music.hasPrev}>
                         <PrevIcon size={26} />
                     </button>
-                    <button className="sp-isl__play" onClick={toggle}>
+                    <button className="np-isl__play" onClick={toggle}>
                         {music.playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
                     </button>
-                    <button onClick={next} disabled={!hasNext}>
+                    <button onClick={next} disabled={!music.hasNext}>
                         <NextIcon size={26} />
                     </button>
                 </div>
