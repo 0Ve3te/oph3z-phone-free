@@ -97,8 +97,8 @@ The purpose of this license is to allow the community to use, improve, and build
 ## Screenshots
 
 <img width="310" height="642" alt="lockscreen" src="https://github.com/user-attachments/assets/464b0608-c171-4f2f-941b-9de0ebc3f2d1" />
-<img width="310" height="642" alt="homescreen" src="https://github.com/user-attachments/assets/f6516274-218c-44de-88f8-f3a8bcac2656" />
-<img width="310" height="642" alt="homescreen2" src="https://github.com/user-attachments/assets/a1d25c0c-a6c1-4732-9afa-5d63ae8d8589" />
+<img width="310" height="642" alt="homescreen" src="https://github.com/user-attachments/assets/e87e950a-2884-479a-83ba-3aa44e9f6511" />
+<img width="310" height="642" alt="homescreen2" src="https://github.com/user-attachments/assets/a13ae800-da7d-4cc9-8a91-4728fd7c22e5" />
 <img width="310" height="642" alt="controlcenter" src="https://github.com/user-attachments/assets/c446a68f-3119-4a80-aa4a-9f8e517f8508" />
 <img width="310" height="642" alt="settings" src="https://github.com/user-attachments/assets/e8acd8b4-f0a5-4328-aa2a-c3d78cc23fae" />
 <img width="310" height="642" alt="5 - phones" src="https://github.com/user-attachments/assets/463a9a0a-3ce5-4926-a4ae-a9b91afeadc0" />
@@ -110,6 +110,6 @@ The purpose of this license is to allow the community to use, improve, and build
 <img width="310" height="642" alt="11 - maps" src="https://github.com/user-attachments/assets/eb60e5ab-ac41-4826-8e60-035b4d407fe1" />
 <img width="310" height="642" alt="12 - clock" src="https://github.com/user-attachments/assets/924983d5-5af2-4091-ae13-27e267efbd26" />
 <img width="310" height="642" alt="13 - calculator" src="https://github.com/user-attachments/assets/c1b7675d-19af-4f22-9242-5daa322effb5" />
-<img width="310" height="642" alt="appstore" src="https://github.com/user-attachments/assets/afce49ab-c309-46fb-afbd-66b2eee60a39" />
+<img width="310" height="642" alt="appstore" src="https://github.com/user-attachments/assets/797f553b-a1d1-4572-b112-8e14bc4aaab6" />
 <img width="310" height="642" alt="twexa" src="https://github.com/user-attachments/assets/6b3da3b0-10da-47b1-a12d-28fa1a62e1a4" />
 <img width="310" height="642" alt="yellowpages" src="https://github.com/user-attachments/assets/6fd994c0-2387-42ff-bcf2-66a0ba6f26e2" />
