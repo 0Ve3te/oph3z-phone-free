@@ -79,19 +79,22 @@ This project is free to use and modify for personal and commercial use.
 
 You are allowed to:
 
-- Use this phone script on your own FiveM server.
-- Modify, edit, and customize the source code as you wish.
-- Create and sell third-party apps, plugins, integrations, or other products that work with this phone.
-- Create your own products based on modified versions of this project, as long as they contain significant original work.
+* Use this phone script on your own FiveM server.
+* Modify, edit, and customize the source code as you wish.
+* Create and sell third-party apps, plugins, integrations, or other products that work with this phone.
+* Create your own products based on modified versions of this project, as long as they contain significant original work.
 
 You are **not allowed to**:
 
-- Sell or redistribute the original version of this project.
-- Sell this project with only minor changes, such as small bug fixes, renaming, cosmetic changes, or minimal modifications.
-- Re-upload, publish, or claim this project as your own work.
-- Remove the original credits or license information.
+* Sell or redistribute the original version of this project.
+* Sell this project with only minor changes, such as small bug fixes, renaming, cosmetic changes, or minimal modifications.
+* Re-upload, publish, or claim this project as your own work.
+* Remove the original credits or license information.
+* **Publish, distribute, or sell any product, script, resource, modification, or derivative work based on this project without clearly giving credit to the original project and its creators. Credit must be provided wherever the product or project is published, distributed, or sold, including but not limited to GitHub, Tebex, Cfx.re, Discord, websites, marketplaces, and other platforms.**
 
-The purpose of this license is to allow the community to use, improve, and build upon this project while preventing simple reselling or re-release of the original product.
+The credit must clearly identify the original project and include a link to the original project repository when applicable.
+
+The purpose of this license is to allow the community to use, improve, and build upon this project while preventing simple reselling or re-release of the original product, while ensuring that the original creators receive proper credit.
 
 ## Screenshots
 
