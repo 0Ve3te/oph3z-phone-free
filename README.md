@@ -4,6 +4,17 @@ A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a ful
 
 > This is a beta release. Please read the [Beta and feedback](#beta-and-feedback) part before reporting anything.
 
+> [!IMPORTANT]
+> **Join the Discord Community!**
+>
+> All future updates and new features will be announced in my Discord server. You can also get help, ask questions, and connect with other members of the community there.
+>
+> New scripts will also be shared in the server, including both **free and paid scripts** that you may find useful.
+>
+> **I highly recommend joining the community to stay up to date and not miss anything!**
+> 
+> https://discord.gg/WhP6Fn943E
+
 ## Tech stack
 
 - Interface: React 18, Redux Toolkit, Vite, and plain CSS
