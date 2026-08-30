@@ -1,9 +1,13 @@
 local walkMode = false
 local suppressPauseUntil = 0
 
+local function callInputActive()
+    return Phone ~= nil and Phone.callInput == true and Phone.isOpen == true
+end
+
 local function setWalk(on)
     walkMode = on and true or false
-    SetNuiFocusKeepInput(walkMode)
+    SetNuiFocusKeepInput(walkMode or callInputActive())
     if not walkMode then
         suppressPauseUntil = GetGameTimer() + 400
     end
@@ -27,7 +31,7 @@ end
 CreateThread(function()
     local plyId = PlayerId()
     while true do
-        if walkMode and Phone and Phone.isOpen then
+        if (walkMode or callInputActive()) and Phone and Phone.isOpen then
             DisablePlayerFiring(plyId, true)
             DisableControlAction(0, 24, true)
             DisableControlAction(0, 25, true)

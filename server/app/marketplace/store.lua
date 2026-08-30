@@ -7,6 +7,10 @@ Market.Categories = { ads = true, cars = true, items = true, houses = true, othe
 
 local cache = {}
 
+CreateThread(function()
+    DB.EnsureFolder(DIR)
+end)
+
 local function readFile(name)
     if cache[name] then return cache[name] end
     local raw = LoadResourceFile(RESOURCE, ('%s/%s'):format(DIR, name))

@@ -276,6 +276,8 @@ function Phone.close()
     if not Phone.isOpen then return end
 
     Phone.isOpen = false
+    Phone.callInput = nil
+    SetNuiFocusKeepInput(false)
     SetNuiFocus(false, false)
     SendNUIMessage({ action = 'phone:setVisible', data = { visible = false } })
     Phone.setFlashlight(false)
@@ -307,7 +309,9 @@ local function showPhoneForCall()
     if Phone.isOpen then return false end
     Phone.isOpen = true
     Phone.openedByCall = true
+    Phone.callInput = true
     SetNuiFocus(true, true)
+    SetNuiFocusKeepInput(true)
     local data = TriggerCallback('oph3z-phone:server:getData')
     if data then
         Phone.identity = { number = data.number, numberRaw = data.numberRaw, citizenid = data.citizenid, name = data.name, email = data.email, avatar = data.avatar }

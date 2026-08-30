@@ -4,6 +4,10 @@ local RESOURCE = GetCurrentResourceName()
 local DIR = (Config.DataFolder or 'data') .. '/x'
 local cache = {}
 
+CreateThread(function()
+    DB.EnsureFolder(DIR)
+end)
+
 local function readFile(name)
     if cache[name] then return cache[name] end
     local raw = LoadResourceFile(RESOURCE, ('%s/%s'):format(DIR, name))
@@ -166,7 +170,7 @@ function X.CreateAccount(handle, name, password, cid, email)
         lastCid   = cid,
     }
     accounts()[tostring(id)] = acc
-    saveAccounts()
+    writeFile('accounts.json', accounts())
 
     handles()[norm:lower()] = id
     saveHandles()

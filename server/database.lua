@@ -30,6 +30,13 @@ local docAccess = {}
 local FLUSH_INTERVAL = 10000
 local EVICT_AFTER    = 600
 
+function DB.EnsureFolder(path)
+    local ok = SaveResourceFile(RESOURCE, ('%s/.keep'):format(path), '', -1)
+    if ok == true or ok == 1 then return true end
+    print(('^1[oph3z-phone] cannot write to "%s" inside the resource. Create that folder or nothing saved there will survive a restart.^0'):format(path))
+    return false
+end
+
 function DB.Load(citizenid)
     if not isValidId(citizenid) then return nil end
 
@@ -107,6 +114,10 @@ CreateThread(function()
             end
         end
     end
+end)
+
+CreateThread(function()
+    DB.EnsureFolder(FOLDER)
 end)
 
 AddEventHandler('playerDropped', function()

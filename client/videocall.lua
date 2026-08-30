@@ -112,7 +112,7 @@ local function stopVideoCall(notifyNui)
     if not Phone.videoCall then return end
     Phone.videoCall = nil
     vcStopCam()
-    SetNuiFocusKeepInput(false)
+    SetNuiFocusKeepInput(Phone.callInput == true and Phone.isOpen == true)
     local onActiveCall = Phone.call ~= nil and Phone.call.state == 'active'
     if Phone.isOpen then
         SetNuiFocus(true, true)
