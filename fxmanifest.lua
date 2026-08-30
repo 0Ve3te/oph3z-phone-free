@@ -5,7 +5,7 @@ lua54 'yes'
 name 'oph3z-phone'
 author 'Oph3Z'
 description 'Advanced phone script for FiveM made by Oph3Z'
-version '0.1.0'
+version '1.0.1'
 
 shared_scripts {
     'config.lua',
