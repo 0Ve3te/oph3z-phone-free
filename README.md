@@ -19,7 +19,7 @@ A custom phone for FiveM. It works on ESX, QBCore and Qbox, and comes with a ful
 
 - Interface: React 18, Redux Toolkit, Vite, and plain CSS
 - Game side: Lua
-- Storage: JSON files, one per player (SQL is only used for billing)
+- Storage: MySQL
 
 ## Preview
 ### [YouTube](https://youtu.be/o3fk0IWO9GM?si=tDGjQTyXOfKsAAxP)
@@ -59,7 +59,7 @@ Developers can build their own apps and add them to the phone without touching t
 - One framework: ESX, QBCore or Qbox (older ESX and QB versions work too)
 - pma-voice, for calls and voice (Voice command support will be expanded soon...)
 - xsound, for ringtones, music and alarm sounds
-- A SQL resource (oxmysql, ghmattimysql or mysql-async), only needed for the billing and invoices feature
+- A MySQL resource (oxmysql, ghmattimysql or mysql-async). The phone stores everything in MySQL, so this is required
 - An inventory (ox_inventory, qb-inventory, qs-inventory or codem-inventory), only if you want the phone as an item
 
 ## Installation & configuration
