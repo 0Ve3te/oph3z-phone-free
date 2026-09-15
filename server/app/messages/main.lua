@@ -1,14 +1,27 @@
-local function ensureMessages(doc)
-    doc.messages = doc.messages or {}
-    doc.messages.threads = doc.messages.threads or {}
-    return doc
-end
+local MAX_THREAD_ITEMS = 200
+local TRIM_EVERY = 25
 
 local function genId()
     return ('%d%04d'):format(os.time(), math.random(0, 9999))
 end
 
-local liveShares = {} -- [sid] = { senderCid, senderSrc, senderNumber, recipCid, recipNumber, id, lastX, lastY, lastLabel }
+local liveShares = {}
+
+local function hydrate(rows)
+    local out = {}
+    for _, row in ipairs(rows) do
+        out[#out + 1] = {
+            id   = row.msg_id,
+            dir  = row.direction,
+            type = row.type,
+            body = row.body,
+            meta = Sql.Decode(row.meta, nil),
+            ts   = row.ts,
+            read = Sql.Bool(row.is_read),
+        }
+    end
+    return out
+end
 
 local function applyLivePositions(items)
     for _, m in ipairs(items) do
@@ -25,36 +38,90 @@ local function applyLivePositions(items)
     return items
 end
 
-local function appendToThread(doc, numberDigits, msg, incUnread)
-    local threads = doc.messages.threads
-    local t = threads[numberDigits]
-    if not t then
-        t = { number = numberDigits, items = {}, unread = 0 }
-        threads[numberDigits] = t
+local function threadItems(citizenid, thread)
+    local rows = Sql.Query(
+        'SELECT `msg_id`, `direction`, `type`, `body`, `meta`, `ts`, `is_read` FROM `oph3z_phone_messages` ' ..
+        'WHERE `citizenid` = ? AND `thread` = ? ORDER BY `id` DESC LIMIT ?',
+        { citizenid, thread, MAX_THREAD_ITEMS }
+    )
+    local ordered = {}
+    for i = #rows, 1, -1 do ordered[#ordered + 1] = rows[i] end
+    return hydrate(ordered)
+end
+
+local function markThreadRead(citizenid, thread)
+    Sql.Execute(
+        'UPDATE `oph3z_phone_messages` SET `is_read` = 1 WHERE `citizenid` = ? AND `thread` = ? AND `is_read` = 0',
+        { citizenid, thread }
+    )
+end
+
+local function appendToThread(citizenid, thread, msg)
+    Sql.Execute(
+        'INSERT INTO `oph3z_phone_messages` (`citizenid`, `thread`, `msg_id`, `direction`, `type`, `body`, `meta`, `ts`, `is_read`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        {
+            citizenid, thread, msg.id, msg.dir, msg.type, msg.body,
+            Sql.Encode(msg.meta), msg.ts, msg.read and 1 or 0,
+        }
+    )
+    if math.random(TRIM_EVERY) == 1 then
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_messages` WHERE `citizenid` = ? AND `thread` = ? AND `id` NOT IN ' ..
+            '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_messages` WHERE `citizenid` = ? AND `thread` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+            { citizenid, thread, citizenid, thread, MAX_THREAD_ITEMS }
+        )
     end
-    t.items[#t.items + 1] = msg
-    if incUnread then t.unread = (t.unread or 0) + 1 end
-    if #t.items > 200 then table.remove(t.items, 1) end
+end
+
+local function findMsg(citizenid, thread, msgId)
+    local row = Sql.Single(
+        'SELECT `id`, `direction`, `type`, `meta` FROM `oph3z_phone_messages` ' ..
+        'WHERE `citizenid` = ? AND `thread` = ? AND `msg_id` = ? LIMIT 1',
+        { citizenid, thread, tostring(msgId) }
+    )
+    if not row then return nil end
+    row.meta = Sql.Decode(row.meta, {})
+    return row
+end
+
+local function patchMeta(citizenid, thread, msgId, patch)
+    local row = findMsg(citizenid, thread, msgId)
+    if not row then return false end
+    for key, value in pairs(patch) do
+        row.meta[key] = value
+    end
+    Sql.Execute('UPDATE `oph3z_phone_messages` SET `meta` = ? WHERE `id` = ?', { json.encode(row.meta), row.id })
+    return true
 end
 
 RegisterCallback('oph3z-phone:server:messages:threads', function(src)
     local cid = DB.GetCitizenId(src)
     if not cid then return {} end
 
-    local doc = ensureMessages(DB.LoadOrCreate(cid))
+    Sql.Wait()
+    local rows = Sql.Query(
+        'SELECT m.`thread`, m.`type`, m.`body`, m.`direction`, m.`ts`, ' ..
+        '(SELECT COUNT(*) FROM `oph3z_phone_messages` u WHERE u.`citizenid` = m.`citizenid` ' ..
+        'AND u.`thread` = m.`thread` AND u.`direction` = \'in\' AND u.`is_read` = 0) AS `unread` ' ..
+        'FROM `oph3z_phone_messages` m INNER JOIN ' ..
+        '(SELECT `thread`, MAX(`id`) AS `mid` FROM `oph3z_phone_messages` WHERE `citizenid` = ? GROUP BY `thread`) t ' ..
+        'ON t.`thread` = m.`thread` AND t.`mid` = m.`id` WHERE m.`citizenid` = ?',
+        { cid, cid }
+    )
+
     local out = {}
-    for number, t in pairs(doc.messages.threads) do
-        local last = t.items[#t.items]
-        local contact = DB.ResolveContact(cid, number)
+    for _, row in ipairs(rows) do
+        local contact = DB.ResolveContact(cid, row.thread)
         out[#out + 1] = {
-            number   = number,
-            name     = contact and contact.name or DB.FormatNumber(number),
+            number   = row.thread,
+            name     = contact and contact.name or DB.FormatNumber(row.thread),
             avatar   = contact and contact.img or nil,
-            lastType = last and last.type or 'text',
-            lastBody = last and last.body or '',
-            lastDir  = last and last.dir or 'out',
-            lastTs   = last and last.ts or 0,
-            unread   = t.unread or 0,
+            lastType = row.type or 'text',
+            lastBody = row.body or '',
+            lastDir  = row.direction or 'out',
+            lastTs   = row.ts or 0,
+            unread   = tonumber(row.unread) or 0,
         }
     end
 
@@ -73,21 +140,16 @@ RegisterCallback('oph3z-phone:server:messages:open', function(src, input)
     local number = DB.Digits(input and input.number)
     if not cid or number == '' then return nil end
 
-    local doc = ensureMessages(DB.LoadOrCreate(cid))
-    local t = doc.messages.threads[number]
+    Sql.Wait()
+    local items = threadItems(cid, number)
+    markThreadRead(cid, number)
+
     local contact = DB.ResolveContact(cid, number)
-
-    if t and (t.unread or 0) > 0 then
-        t.unread = 0
-        for _, m in ipairs(t.items) do m.read = true end
-        DB.SaveNow(cid, doc)
-    end
-
     return {
         number = number,
         name   = contact and contact.name or DB.FormatNumber(number),
         avatar = contact and contact.img or nil,
-        items  = applyLivePositions(t and t.items or {}),
+        items  = applyLivePositions(items),
     }
 end)
 
@@ -95,11 +157,13 @@ RegisterCallback('oph3z-phone:server:messages:delete', function(src, input)
     local cid = DB.GetCitizenId(src)
     if not cid or type(input) ~= 'table' or type(input.numbers) ~= 'table' then return false end
 
-    local doc = ensureMessages(DB.LoadOrCreate(cid))
+    Sql.Wait()
     for _, number in ipairs(input.numbers) do
-        doc.messages.threads[DB.Digits(number)] = nil
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_messages` WHERE `citizenid` = ? AND `thread` = ?',
+            { cid, DB.Digits(number) }
+        )
     end
-    DB.SaveNow(cid, doc)
     return true
 end)
 
@@ -108,13 +172,8 @@ RegisterCallback('oph3z-phone:server:messages:read', function(src, input)
     local number = DB.Digits(input and input.number)
     if not cid or number == '' then return false end
 
-    local doc = ensureMessages(DB.LoadOrCreate(cid))
-    local t = doc.messages.threads[number]
-    if t and (t.unread or 0) > 0 then
-        t.unread = 0
-        for _, m in ipairs(t.items) do m.read = true end
-        DB.SaveNow(cid, doc)
-    end
+    Sql.Wait()
+    markThreadRead(cid, number)
     return true
 end)
 
@@ -135,24 +194,24 @@ local function deliver(senderCid, toDigits, mtype, body, meta)
     local id = genId()
     local ts = os.time()
 
-    local senderDoc = ensureMessages(DB.EnsurePhone(senderCid, DB.LoadOrCreate(senderCid)))
-    local senderNumber = DB.Digits(senderDoc.phone.numberRaw)
-    appendToThread(senderDoc, toDigits, { id = id, dir = 'out', type = mtype, body = body, meta = meta, ts = ts, read = true })
-    DB.SaveNow(senderCid, senderDoc)
+    Sql.Wait()
+    local sender = DB.Player(senderCid)
+    if not sender then return nil end
+    local senderNumber = DB.Digits(sender.numberRaw)
+
+    appendToThread(senderCid, toDigits, { id = id, dir = 'out', type = mtype, body = body, meta = meta, ts = ts, read = true })
 
     local recipCid = DB.GetCitizenIdByNumber(toDigits)
     if recipCid and recipCid ~= senderCid then
-        local recipDoc = ensureMessages(DB.EnsurePhone(recipCid, DB.LoadOrCreate(recipCid)))
-        if not DB.IsBlocked(recipDoc, senderNumber) then
+        if not DB.IsBlocked(recipCid, senderNumber) then
             local inMsg = { id = id, dir = 'in', type = mtype, body = body, meta = meta, ts = ts, read = false }
-            appendToThread(recipDoc, senderNumber, inMsg, true)
-            DB.SaveNow(recipCid, recipDoc)
+            appendToThread(recipCid, senderNumber, inMsg)
 
             local contact = DB.ResolveContact(recipCid, senderNumber)
             local senderName = contact and contact.name or DB.FormatNumber(senderNumber)
+            local recipSettings = DB.Settings(recipCid)
 
-            local recipAirplane = recipDoc.settings and recipDoc.settings.airplane
-            local recipPlayer = not recipAirplane and GetPlayerByCitizenId(recipCid) or nil
+            local recipPlayer = not recipSettings.airplane and GetPlayerByCitizenId(recipCid) or nil
             if recipPlayer then
                 TriggerClientEvent('oph3z-phone:client:messages:incoming', recipPlayer.PlayerData.source, {
                     from   = senderNumber,
@@ -166,7 +225,7 @@ local function deliver(senderCid, toDigits, mtype, body, meta)
                 Notif.Push(recipCid, {
                     app   = 'message',
                     title = senderName,
-                    body  = notifBody(mtype, body, meta, recipDoc.settings and recipDoc.settings.language),
+                    body  = notifBody(mtype, body, meta, recipSettings.language),
                     route = { app = 'message', number = senderNumber },
                 })
             end
@@ -217,23 +276,10 @@ RegisterCallback('oph3z-phone:server:messages:money', function(src, input)
     return { ok = true, msg = outMsg }
 end)
 
-local function findMsg(doc, numberDigits, id)
-    local t = doc.messages and doc.messages.threads[numberDigits]
-    if not t then return nil end
-    for _, m in ipairs(t.items) do
-        if m.id == id then return m end
-    end
-    return nil
-end
-
 local function setStatusBoth(myCid, otherNumber, otherCid, myNumber, id, status)
-    local myDoc = ensureMessages(DB.LoadOrCreate(myCid))
-    local m = findMsg(myDoc, otherNumber, id)
-    if m then m.meta = m.meta or {}; m.meta.status = status; DB.SaveNow(myCid, myDoc) end
+    patchMeta(myCid, otherNumber, id, { status = status })
     if otherCid then
-        local oDoc = ensureMessages(DB.LoadOrCreate(otherCid))
-        local om = findMsg(oDoc, myNumber, id)
-        if om then om.meta = om.meta or {}; om.meta.status = status; DB.SaveNow(otherCid, oDoc) end
+        patchMeta(otherCid, myNumber, id, { status = status })
     end
 end
 
@@ -253,7 +299,7 @@ RegisterCallback('oph3z-phone:server:messages:request', function(src, input)
     local amount = math.floor(tonumber(input and input.amount) or 0)
     if toDigits == '' or amount <= 0 then return nil end
 
-    local myNumber = DB.Digits(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)).phone.numberRaw)
+    local myNumber = DB.NumberOf(cid)
     return deliver(cid, toDigits, 'request', tostring(amount),
         { amount = amount, status = 'pending', payer = toDigits, payee = myNumber })
 end)
@@ -265,11 +311,11 @@ RegisterCallback('oph3z-phone:server:messages:negotiate', function(src, input)
     local id = input.id
     if otherNumber == '' or not id then return { ok = false, reason = 'error' } end
 
-    local myDoc = ensureMessages(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)))
-    local myNumber = DB.Digits(myDoc.phone.numberRaw)
-    local msg = findMsg(myDoc, otherNumber, id)
-    if not msg or msg.type ~= 'request' or msg.dir ~= 'in' then return { ok = false, reason = 'gone' } end
-    if not msg.meta or msg.meta.status ~= 'pending' then return { ok = false, reason = 'gone' } end
+    Sql.Wait()
+    local myNumber = DB.NumberOf(cid)
+    local msg = findMsg(cid, otherNumber, id)
+    if not msg or msg.type ~= 'request' or msg.direction ~= 'in' then return { ok = false, reason = 'gone' } end
+    if msg.meta.status ~= 'pending' then return { ok = false, reason = 'gone' } end
 
     local otherCid = DB.GetCitizenIdByNumber(otherNumber)
     local payer, payee = msg.meta.payer, msg.meta.payee
@@ -313,16 +359,13 @@ end
 
 local function saveLoc(cid, number, id, x, y, label, live, reason)
     if not cid then return end
-    local doc = ensureMessages(DB.LoadOrCreate(cid))
-    local m = findMsg(doc, number, id)
-    if not m then return end
-    m.meta = m.meta or {}
-    if x ~= nil then m.meta.x = x end
-    if y ~= nil then m.meta.y = y end
-    if label ~= nil then m.meta.label = label end
-    if live ~= nil then m.meta.live = live end
-    if reason ~= nil then m.meta.endReason = reason end
-    DB.SaveNow(cid, doc)
+    local patch = {}
+    if x ~= nil then patch.x = x end
+    if y ~= nil then patch.y = y end
+    if label ~= nil then patch.label = label end
+    if live ~= nil then patch.live = live end
+    if reason ~= nil then patch.endReason = reason end
+    patchMeta(cid, number, id, patch)
 end
 
 local function endShare(sid, reason)
@@ -359,11 +402,10 @@ RegisterCallback('oph3z-phone:server:messages:location', function(src, input)
     local out = deliver(cid, toDigits, 'location', label, meta)
     if not out then return false end
 
-    local senderNumber = DB.Digits(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)).phone.numberRaw)
     liveShares[sid] = {
         senderCid = cid,
         senderSrc = src,
-        senderNumber = senderNumber,
+        senderNumber = DB.NumberOf(cid),
         recipCid = DB.GetCitizenIdByNumber(toDigits),
         recipNumber = toDigits,
         id = out.id,

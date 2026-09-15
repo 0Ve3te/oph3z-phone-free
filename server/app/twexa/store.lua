@@ -1,75 +1,9 @@
 X = X or {}
 
-local RESOURCE = GetCurrentResourceName()
-local DIR = (Config.DataFolder or 'data') .. '/x'
-local cache = {}
+local MAX_NOTIFS = 60
 
-CreateThread(function()
-    DB.EnsureFolder(DIR)
-end)
-
-local function readFile(name)
-    if cache[name] then return cache[name] end
-    local raw = LoadResourceFile(RESOURCE, ('%s/%s'):format(DIR, name))
-    local decoded
-    if raw and raw ~= '' then
-        local ok, res = pcall(json.decode, raw)
-        decoded = (ok and type(res) == 'table') and res or {}
-    else
-        decoded = {}
-    end
-    cache[name] = decoded
-    return decoded
-end
-
-local function writeFile(name, tbl)
-    cache[name] = tbl
-    SaveResourceFile(RESOURCE, ('%s/%s'):format(DIR, name), json.encode(tbl), -1)
-end
-
-local dirtyFiles = {}
-
-local function markDirty(name, tbl)
-    cache[name] = tbl
-    dirtyFiles[name] = true
-end
-
-local function flushFiles()
-    for name in pairs(dirtyFiles) do
-        dirtyFiles[name] = nil
-        if cache[name] then writeFile(name, cache[name]) end
-    end
-end
-
-CreateThread(function()
-    while true do
-        Wait(10000)
-        flushFiles()
-    end
-end)
-
-AddEventHandler('onResourceStop', function(res)
-    if res == RESOURCE then flushFiles() end
-end)
-
-local function accounts() return readFile('accounts.json') end
-local function handles()  return readFile('_handles.json')  end
-local function posts()    return readFile('posts.json')     end
-local function notifs()   return readFile('notifs.json')    end
-local function meta()     return readFile('_meta.json')     end
-
-local function saveAccounts() markDirty('accounts.json', accounts()) end
-local function saveHandles()  writeFile('_handles.json', handles())  end
-local function savePosts()    markDirty('posts.json', posts())       end
-local function saveNotifs()   markDirty('notifs.json', notifs())     end
-local function saveMeta()     writeFile('_meta.json', meta())        end
-
-local function nextId(key)
-    local m = meta()
-    m[key] = (m[key] or 0) + 1
-    saveMeta()
-    return m[key]
-end
+local accountCache = nil
+local postCache = nil
 
 local function countKeys(t)
     local n = 0
@@ -103,28 +37,112 @@ local function randomSalt()
     return table.concat(out)
 end
 
+local function loadAccounts()
+    if accountCache then return accountCache end
+
+    Sql.Wait()
+    local out = {}
+    for _, row in ipairs(Sql.Query('SELECT * FROM `oph3z_phone_twexa_accounts`')) do
+        out[tostring(row.id)] = {
+            id        = row.id,
+            handle    = row.handle,
+            name      = row.name,
+            email     = row.email,
+            passSalt  = row.pass_salt,
+            passHash  = row.pass_hash,
+            bio       = row.bio or '',
+            avatar    = row.avatar,
+            banner    = row.banner,
+            badge     = row.badge,
+            verified  = false,
+            createdAt = row.created_at,
+            lastCid   = row.last_cid,
+            following = {},
+            followers = {},
+        }
+    end
+
+    for _, row in ipairs(Sql.Query('SELECT `follower_id`, `target_id` FROM `oph3z_phone_twexa_follows`')) do
+        local me = out[tostring(row.follower_id)]
+        local target = out[tostring(row.target_id)]
+        if me then me.following[tostring(row.target_id)] = true end
+        if target then target.followers[tostring(row.follower_id)] = true end
+    end
+
+    accountCache = out
+    return accountCache
+end
+
+local function loadPosts()
+    if postCache then return postCache end
+
+    Sql.Wait()
+    local out = {}
+    for _, row in ipairs(Sql.Query('SELECT * FROM `oph3z_phone_twexa_posts`')) do
+        out[tostring(row.id)] = {
+            id         = row.id,
+            author     = row.author,
+            text       = row.text or '',
+            media      = Sql.Decode(row.media, {}),
+            createdAt  = row.created_at,
+            parentId   = row.parent_id,
+            rootId     = row.root_id,
+            replyCount = row.reply_count or 0,
+            likes      = {},
+            reposts    = {},
+        }
+    end
+
+    for _, row in ipairs(Sql.Query('SELECT `post_id`, `account_id` FROM `oph3z_phone_twexa_likes`')) do
+        local p = out[tostring(row.post_id)]
+        if p then p.likes[tostring(row.account_id)] = true end
+    end
+
+    for _, row in ipairs(Sql.Query('SELECT `post_id`, `account_id`, `ts` FROM `oph3z_phone_twexa_reposts`')) do
+        local p = out[tostring(row.post_id)]
+        if p then p.reposts[tostring(row.account_id)] = row.ts or 0 end
+    end
+
+    postCache = out
+    return postCache
+end
+
+local function writeAccount(acc)
+    Sql.Execute(
+        'UPDATE `oph3z_phone_twexa_accounts` SET `handle` = ?, `name` = ?, `email` = ?, `pass_salt` = ?, ' ..
+        '`pass_hash` = ?, `bio` = ?, `avatar` = ?, `banner` = ?, `badge` = ?, `last_cid` = ? WHERE `id` = ?',
+        {
+            acc.handle, acc.name, acc.email, acc.passSalt, acc.passHash,
+            acc.bio, acc.avatar, acc.banner, acc.badge, acc.lastCid, acc.id,
+        }
+    )
+end
+
 function X.NormalizeHandle(raw)
     local h = tostring(raw or ''):gsub('^@', ''):gsub('[^%w_]', '')
     return h
 end
 
 function X.HandleAvailable(handle, exceptId)
-    local lower = X.NormalizeHandle(handle):lower()
-    if lower == '' then return false end
-    local owner = handles()[lower]
+    local norm = X.NormalizeHandle(handle)
+    if norm == '' then return false end
+    local owner = X.AccountIdByHandle(norm)
     return owner == nil or tostring(owner) == tostring(exceptId)
 end
 
 function X.AccountIdByHandle(handle)
-    local lower = X.NormalizeHandle(handle):lower()
-    if lower == '' then return nil end
-    return handles()[lower]
+    local norm = X.NormalizeHandle(handle):lower()
+    if norm == '' then return nil end
+    for _, acc in pairs(loadAccounts()) do
+        if acc.handle and acc.handle:lower() == norm then return acc.id end
+    end
+    return nil
 end
 
 function X.EmailInUse(email, exceptId)
     local want = tostring(email or ''):lower()
     if want == '' then return false end
-    for id, acc in pairs(accounts()) do
+    for id, acc in pairs(loadAccounts()) do
         if acc.email and acc.email:lower() == want and tostring(id) ~= tostring(exceptId) then
             return true
         end
@@ -134,13 +152,14 @@ end
 
 function X.GetAccount(id)
     if id == nil then return nil end
-    return accounts()[tostring(id)]
+    return loadAccounts()[tostring(id)]
 end
 
 function X.SaveAccount(acc)
     if not acc or not acc.id then return end
-    accounts()[tostring(acc.id)] = acc
-    saveAccounts()
+    Sql.Wait()
+    loadAccounts()[tostring(acc.id)] = acc
+    writeAccount(acc)
 end
 
 function X.CreateAccount(handle, name, password, cid, email)
@@ -151,10 +170,9 @@ function X.CreateAccount(handle, name, password, cid, email)
     if name == '' then name = norm end
     if type(password) ~= 'string' or #password < 4 then return nil, 'password' end
 
-    local id = nextId('nextAccountId')
+    Sql.Wait()
     local salt = randomSalt()
     local acc = {
-        id        = id,
         handle    = norm,
         name      = name,
         email     = email and tostring(email):lower() or nil,
@@ -163,18 +181,22 @@ function X.CreateAccount(handle, name, password, cid, email)
         bio       = '',
         avatar    = nil,
         banner    = nil,
+        badge     = nil,
         verified  = false,
         createdAt = os.time(),
         following = {},
         followers = {},
         lastCid   = cid,
     }
-    accounts()[tostring(id)] = acc
-    writeFile('accounts.json', accounts())
 
-    handles()[norm:lower()] = id
-    saveHandles()
+    acc.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_twexa_accounts` (`handle`, `name`, `email`, `pass_salt`, `pass_hash`, `bio`, `badge`, `last_cid`, `created_at`) ' ..
+        'VALUES (?, ?, ?, ?, ?, \'\', NULL, ?, ?)',
+        { acc.handle, acc.name, acc.email, acc.passSalt, acc.passHash, acc.lastCid, acc.createdAt }
+    )
+    if not acc.id then return nil, 'taken' end
 
+    loadAccounts()[tostring(acc.id)] = acc
     return acc, nil
 end
 
@@ -202,10 +224,6 @@ function X.SetHandle(acc, newHandle)
     local norm = X.NormalizeHandle(newHandle)
     if #norm < 3 or #norm > 15 then return false, 'handle' end
     if not X.HandleAvailable(norm, acc.id) then return false, 'taken' end
-    local h = handles()
-    if acc.handle then h[acc.handle:lower()] = nil end
-    h[norm:lower()] = acc.id
-    saveHandles()
     acc.handle = norm
     X.SaveAccount(acc)
     return true
@@ -238,17 +256,26 @@ function X.SetFollow(meId, targetId, on)
     local me = X.GetAccount(meId)
     local target = X.GetAccount(targetId)
     if not me or not target or tostring(meId) == tostring(targetId) then return nil end
+
+    Sql.Wait()
     me.following = me.following or {}
     target.followers = target.followers or {}
     if on then
         me.following[tostring(targetId)] = true
         target.followers[tostring(meId)] = true
+        Sql.Execute(
+            'INSERT INTO `oph3z_phone_twexa_follows` (`follower_id`, `target_id`) VALUES (?, ?) ' ..
+            'ON DUPLICATE KEY UPDATE `follower_id` = `follower_id`',
+            { me.id, target.id }
+        )
     else
         me.following[tostring(targetId)] = nil
         target.followers[tostring(meId)] = nil
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_twexa_follows` WHERE `follower_id` = ? AND `target_id` = ?',
+            { me.id, target.id }
+        )
     end
-    X.SaveAccount(me)
-    X.SaveAccount(target)
     return on == true
 end
 
@@ -259,23 +286,61 @@ end
 
 function X.GetPost(id)
     if id == nil then return nil end
-    return posts()[tostring(id)]
+    return loadPosts()[tostring(id)]
 end
 
-function X.SavePost(p)
+function X.SetLike(p, accountId, on)
     if not p or not p.id then return end
-    posts()[tostring(p.id)] = p
-    savePosts()
+
+    Sql.Wait()
+    local key = tostring(accountId)
+    p.likes = p.likes or {}
+    if on then
+        p.likes[key] = true
+        Sql.Execute(
+            'INSERT INTO `oph3z_phone_twexa_likes` (`post_id`, `account_id`) VALUES (?, ?) ' ..
+            'ON DUPLICATE KEY UPDATE `post_id` = `post_id`',
+            { p.id, tonumber(accountId) }
+        )
+    else
+        p.likes[key] = nil
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_twexa_likes` WHERE `post_id` = ? AND `account_id` = ?',
+            { p.id, tonumber(accountId) }
+        )
+    end
 end
 
--- media = { {url,type('image'|'video'|'gif'),thumb?}, ... }
+function X.SetRepost(p, accountId, on)
+    if not p or not p.id then return end
+
+    Sql.Wait()
+    local key = tostring(accountId)
+    p.reposts = p.reposts or {}
+    if on then
+        local ts = os.time()
+        p.reposts[key] = ts
+        Sql.Execute(
+            'INSERT INTO `oph3z_phone_twexa_reposts` (`post_id`, `account_id`, `ts`) VALUES (?, ?, ?) ' ..
+            'ON DUPLICATE KEY UPDATE `ts` = VALUES(`ts`)',
+            { p.id, tonumber(accountId), ts }
+        )
+    else
+        p.reposts[key] = nil
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_twexa_reposts` WHERE `post_id` = ? AND `account_id` = ?',
+            { p.id, tonumber(accountId) }
+        )
+    end
+end
+
 function X.CreatePost(authorId, text, media, parentId)
-    local id = nextId('nextPostId')
+    Sql.Wait()
     local parent = parentId and X.GetPost(parentId) or nil
     local rootId
     if parent then rootId = parent.rootId or parent.id end
+
     local p = {
-        id         = id,
         author     = authorId,
         text       = tostring(text or ''):sub(1, 800),
         media      = media or {},
@@ -286,95 +351,130 @@ function X.CreatePost(authorId, text, media, parentId)
         rootId     = rootId,
         replyCount = 0,
     }
-    posts()[tostring(id)] = p
+
+    p.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_twexa_posts` (`author`, `text`, `media`, `parent_id`, `root_id`, `reply_count`, `created_at`) ' ..
+        'VALUES (?, ?, ?, ?, ?, 0, ?)',
+        { p.author, p.text, Sql.Encode(p.media), p.parentId, p.rootId, p.createdAt }
+    )
+    if not p.id then return nil end
+
+    loadPosts()[tostring(p.id)] = p
 
     if parent then
         parent.replyCount = (parent.replyCount or 0) + 1
+        Sql.Execute('UPDATE `oph3z_phone_twexa_posts` SET `reply_count` = ? WHERE `id` = ?', { parent.replyCount, parent.id })
     end
-    savePosts()
     return p
+end
+
+local function dropPost(p)
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_likes` WHERE `post_id` = ?', { p.id })
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_reposts` WHERE `post_id` = ?', { p.id })
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_notifs` WHERE `post_id` = ?', { p.id })
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_posts` WHERE `id` = ?', { p.id })
+    loadPosts()[tostring(p.id)] = nil
 end
 
 function X.DeletePost(id)
     local p = X.GetPost(id)
     if not p then return end
+
+    Sql.Wait()
     if p.parentId then
         local parent = X.GetPost(p.parentId)
-        if parent and parent.replyCount then parent.replyCount = math.max(0, parent.replyCount - 1) end
+        if parent and parent.replyCount then
+            parent.replyCount = math.max(0, parent.replyCount - 1)
+            Sql.Execute('UPDATE `oph3z_phone_twexa_posts` SET `reply_count` = ? WHERE `id` = ?', { parent.replyCount, parent.id })
+        end
     end
-    posts()[tostring(id)] = nil
-    savePosts()
+    dropPost(p)
 end
 
 function X.DeleteAccount(acc)
     if not acc then return false end
-    local id = tostring(acc.id)
-    local P = posts()
 
-    for pid, p in pairs(P) do
+    Sql.Wait()
+    local id = tostring(acc.id)
+    local posts = loadPosts()
+
+    for pid, p in pairs(posts) do
         if tostring(p.author) == id then
             if p.parentId then
-                local parent = P[tostring(p.parentId)]
-                if parent and parent.replyCount then parent.replyCount = math.max(0, parent.replyCount - 1) end
+                local parent = posts[tostring(p.parentId)]
+                if parent and parent.replyCount then
+                    parent.replyCount = math.max(0, parent.replyCount - 1)
+                    Sql.Execute('UPDATE `oph3z_phone_twexa_posts` SET `reply_count` = ? WHERE `id` = ?', { parent.replyCount, parent.id })
+                end
             end
-            P[pid] = nil
+            Sql.Execute('DELETE FROM `oph3z_phone_twexa_likes` WHERE `post_id` = ?', { p.id })
+            Sql.Execute('DELETE FROM `oph3z_phone_twexa_reposts` WHERE `post_id` = ?', { p.id })
+            Sql.Execute('DELETE FROM `oph3z_phone_twexa_posts` WHERE `id` = ?', { p.id })
+            posts[pid] = nil
         end
     end
 
-    for _, p in pairs(P) do
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_likes` WHERE `account_id` = ?', { acc.id })
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_reposts` WHERE `account_id` = ?', { acc.id })
+    for _, p in pairs(posts) do
         if p.likes then p.likes[id] = nil end
         if p.reposts then p.reposts[id] = nil end
     end
-    savePosts()
 
-    local A = accounts()
-    for _, other in pairs(A) do
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_follows` WHERE `follower_id` = ? OR `target_id` = ?', { acc.id, acc.id })
+    for _, other in pairs(loadAccounts()) do
         if other.following then other.following[id] = nil end
         if other.followers then other.followers[id] = nil end
     end
 
-    notifs()[id] = nil
-    saveNotifs()
-
-    if acc.handle then handles()[acc.handle:lower()] = nil; saveHandles() end
-    A[id] = nil
-    saveAccounts()
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_notifs` WHERE `account_id` = ? OR `actor` = ?', { acc.id, acc.id })
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_link` WHERE `account_id` = ?', { acc.id })
+    Sql.Execute('DELETE FROM `oph3z_phone_twexa_accounts` WHERE `id` = ?', { acc.id })
+    loadAccounts()[id] = nil
     return true
 end
 
-local MAX_NOTIFS = 60
-
 function X.PushNotif(accountId, notif)
     if not accountId then return end
-    local n = notifs()
-    local key = tostring(accountId)
-    n[key] = n[key] or {}
-    notif.id = (os.time() * 1000) + math.random(0, 999)
+
+    Sql.Wait()
     notif.ts = os.time()
     notif.read = false
-    table.insert(n[key], 1, notif)
-    while #n[key] > MAX_NOTIFS do table.remove(n[key]) end
-    saveNotifs()
+    notif.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_twexa_notifs` (`account_id`, `type`, `actor`, `post_id`, `is_read`, `ts`) ' ..
+        'VALUES (?, ?, ?, ?, 0, ?)',
+        { tonumber(accountId), notif.type, notif.actor, notif.postId, notif.ts }
+    )
+    Sql.Execute(
+        'DELETE FROM `oph3z_phone_twexa_notifs` WHERE `account_id` = ? AND `id` NOT IN ' ..
+        '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_twexa_notifs` WHERE `account_id` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+        { tonumber(accountId), tonumber(accountId), MAX_NOTIFS }
+    )
 end
 
 function X.GetNotifs(accountId)
-    return notifs()[tostring(accountId)] or {}
+    if not accountId then return {} end
+
+    Sql.Wait()
+    local out = {}
+    for _, row in ipairs(Sql.Query(
+        'SELECT `id`, `type`, `actor`, `post_id`, `is_read`, `ts` FROM `oph3z_phone_twexa_notifs` ' ..
+        'WHERE `account_id` = ? ORDER BY `id` DESC',
+        { tonumber(accountId) }
+    )) do
+        out[#out + 1] = {
+            id = row.id, type = row.type, actor = row.actor,
+            postId = row.post_id, read = Sql.Bool(row.is_read), ts = row.ts,
+        }
+    end
+    return out
 end
 
 function X.MarkNotifsRead(accountId)
-    local list = notifs()[tostring(accountId)]
-    if not list then return end
-    for _, it in ipairs(list) do it.read = true end
-    saveNotifs()
+    if not accountId then return end
+    Sql.Wait()
+    Sql.Execute('UPDATE `oph3z_phone_twexa_notifs` SET `is_read` = 1 WHERE `account_id` = ?', { tonumber(accountId) })
 end
 
-function X.UnreadNotifCount(accountId)
-    local list = notifs()[tostring(accountId)]
-    if not list then return 0 end
-    local n = 0
-    for _, it in ipairs(list) do if not it.read then n = n + 1 end end
-    return n
-end
-
-function X.AllPosts() return posts() end
-function X.AllAccounts() return accounts() end
+function X.AllPosts() return loadPosts() end
+function X.AllAccounts() return loadAccounts() end

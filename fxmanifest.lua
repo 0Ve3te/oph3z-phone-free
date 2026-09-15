@@ -5,7 +5,7 @@ lua54 'yes'
 name 'oph3z-phone'
 author 'Oph3Z'
 description 'Advanced phone script for FiveM made by Oph3Z'
-version '1.0.1'
+version '1.0.2'
 
 shared_scripts {
     'config.lua',
@@ -23,7 +23,14 @@ client_scripts {
 server_scripts {
     'server_config.lua',
     'server/utilities.lua',
-    'server/*.lua',
+    'server/sql.lua',
+    'server/database.lua',
+    'server/migrate.lua',
+    'server/schema.lua',
+    'server/notifications.lua',
+    'server/api.lua',
+    'server/airdrop.lua',
+    'server/main.lua',
     'server/app/**/*.lua',
 }
 

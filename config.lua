@@ -1,9 +1,9 @@
 Config = {}
 
 Config.Debug = false -- prints extra info to console
-Config.DataFolder = 'data' -- Dont touch if you dont know what you are doing
 
 Config.Framework = 'qbox' -- esx, oldesx, qb, oldqb, qbox
+-- Required. The phone stores everything in MySQL and creates its own oph3z_phone_* tables on first start.
 Config.MySQL = 'oxmysql' -- oxmysql, ghmattimysql, mysql-async
 Config.Inventory = 'ox_inventory' -- ox_inventory, qb-inventory, qs-inventory, codem-inventory
 

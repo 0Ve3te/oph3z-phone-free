@@ -20,30 +20,52 @@ local function pedCoords(src)
     return GetEntityCoords(ped)
 end
 
-local function ensureClock(doc)
-    doc.clock = doc.clock or {}
-    local c = doc.clock
-    c.alarms        = c.alarms or {}
-    c.nextAlarmId   = c.nextAlarmId or 1
-    c.recents       = c.recents or {}
-    c.alarmRingtone = c.alarmRingtone or ''
-    c.alarmTones    = c.alarmTones or {}
-    c.alarmTones.items  = c.alarmTones.items or {}
-    c.alarmTones.nextId = c.alarmTones.nextId or 1
-    return doc
-end
-
 local function saveState(src)
     local st = Clock.state[src]
     if not st then return end
-    local doc = ensureClock(DB.LoadOrCreate(st.cid))
-    doc.clock.alarms        = st.alarms
-    doc.clock.nextAlarmId   = st.nextAlarmId
-    doc.clock.recents       = st.recents
-    doc.clock.timer         = st.timer
-    doc.clock.alarmRingtone = st.alarmRingtone
-    doc.clock.alarmTones    = st.alarmTones
-    DB.Save(st.cid, doc)
+
+    Sql.Wait()
+    local cid = st.cid
+    local tm = st.timer
+
+    Sql.Execute(
+        'INSERT INTO `oph3z_phone_clock` (`citizenid`, `alarm_ringtone`, `timer_ends_at`, `timer_total`, ' ..
+        '`timer_remaining`, `timer_paused`, `timer_label`, `timer_from_recent`, `timer_active`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE ' ..
+        '`alarm_ringtone` = VALUES(`alarm_ringtone`), `timer_ends_at` = VALUES(`timer_ends_at`), ' ..
+        '`timer_total` = VALUES(`timer_total`), `timer_remaining` = VALUES(`timer_remaining`), ' ..
+        '`timer_paused` = VALUES(`timer_paused`), `timer_label` = VALUES(`timer_label`), ' ..
+        '`timer_from_recent` = VALUES(`timer_from_recent`), `timer_active` = VALUES(`timer_active`)',
+        {
+            cid, st.alarmRingtone or '',
+            tm and tm.endsAt or nil, tm and tm.total or nil, tm and tm.remaining or nil,
+            (tm and tm.paused) and 1 or 0, tm and tm.label or nil,
+            (tm and tm.fromRecent) and 1 or 0, tm and 1 or 0,
+        }
+    )
+
+    Sql.Execute('DELETE FROM `oph3z_phone_timer_recents` WHERE `citizenid` = ?', { cid })
+    if #st.recents > 0 then
+        local groups, params = {}, {}
+        for _, r in ipairs(st.recents) do
+            groups[#groups + 1] = '(?, ?, ?, ?)'
+            params[#params + 1] = cid
+            params[#params + 1] = r.h or 0
+            params[#params + 1] = r.m or 0
+            params[#params + 1] = r.s or 0
+        end
+        Sql.Execute(
+            'INSERT INTO `oph3z_phone_timer_recents` (`citizenid`, `h`, `m`, `s`) VALUES ' .. table.concat(groups, ', '),
+            params
+        )
+    end
+end
+
+local function saveAlarm(cid, alarm)
+    Sql.Execute(
+        'UPDATE `oph3z_phone_alarms` SET `hour` = ?, `minute` = ?, `label` = ?, `enabled` = ? WHERE `id` = ? AND `citizenid` = ?',
+        { alarm.hour, alarm.min, alarm.label, alarm.enabled and 1 or 0, alarm.id, cid }
+    )
 end
 
 local function alarmUrl(st)
@@ -53,7 +75,7 @@ end
 
 local function alarmToneList(st)
     local out = { { id = 'default', name = 'Alarm', url = DEFAULT_ALARM_URL, builtin = true } }
-    for _, c in ipairs(st.alarmTones.items) do
+    for _, c in ipairs(st.alarmTones) do
         out[#out + 1] = { id = c.id, name = c.name, url = c.url, builtin = false }
     end
     return out
@@ -65,17 +87,48 @@ function Clock.Ensure(src)
 
     local cid = cidOf(src)
     if not cid then return nil end
-    local doc = ensureClock(DB.LoadOrCreate(cid))
-    local c = doc.clock
+
+    Sql.Wait()
+    local row = Sql.Single('SELECT * FROM `oph3z_phone_clock` WHERE `citizenid` = ?', { cid })
+
+    local timer
+    if row and Sql.Bool(row.timer_active) then
+        timer = {
+            endsAt     = Sql.Num(row.timer_ends_at),
+            total      = Sql.Num(row.timer_total, 0),
+            paused     = Sql.Bool(row.timer_paused),
+            remaining  = Sql.Num(row.timer_remaining, 0),
+            label      = row.timer_label or '',
+            fromRecent = Sql.Bool(row.timer_from_recent),
+        }
+    end
+
+    local alarms = {}
+    for _, a in ipairs(Sql.Query(
+        'SELECT `id`, `hour`, `minute`, `label`, `enabled` FROM `oph3z_phone_alarms` WHERE `citizenid` = ? ORDER BY `id` ASC',
+        { cid }
+    )) do
+        alarms[#alarms + 1] = {
+            id = a.id, hour = a.hour, min = a.minute,
+            label = a.label or '', enabled = Sql.Bool(a.enabled),
+        }
+    end
+
+    local recents = {}
+    for _, r in ipairs(Sql.Query(
+        'SELECT `h`, `m`, `s` FROM `oph3z_phone_timer_recents` WHERE `citizenid` = ? ORDER BY `id` ASC',
+        { cid }
+    )) do
+        recents[#recents + 1] = { h = r.h, m = r.m, s = r.s }
+    end
 
     local st = {
         cid           = cid,
-        alarms        = c.alarms,
-        nextAlarmId   = c.nextAlarmId,
-        recents       = c.recents,
-        timer         = c.timer,
-        alarmRingtone = c.alarmRingtone,
-        alarmTones    = c.alarmTones,
+        alarms        = alarms,
+        recents       = recents,
+        timer         = timer,
+        alarmRingtone = (row and row.alarm_ringtone) or '',
+        alarmTones    = Sql.Query('SELECT `id`, `name`, `url` FROM `oph3z_phone_alarm_tones` WHERE `citizenid` = ? ORDER BY `id` ASC', { cid }),
         alarmLast     = {},
         ring          = nil,
     }
@@ -91,8 +144,6 @@ function Clock.Ensure(src)
 
     return st
 end
-
--- ---- recents --------------------------------------------------------------
 
 function Clock.AddRecent(st, totalSecs)
     totalSecs = tonumber(totalSecs) or 0
@@ -155,7 +206,7 @@ CreateThread(function()
                     if st.alarmLast[a.id] ~= minuteKey then
                         st.alarmLast[a.id] = minuteKey
                         a.enabled = false
-                        saveState(src)
+                        saveAlarm(st.cid, a)
                         startRing(src, st, 'alarm', { id = a.id, label = a.label, hour = a.hour, min = a.min })
                         TriggerClientEvent('oph3z-phone:client:clock:alarmFire', src, {
                             id = a.id, label = a.label, hour = a.hour, min = a.min,
@@ -198,10 +249,16 @@ RegisterCallback('oph3z-phone:server:clock:addAlarm', function(src, data)
     local hour = math.max(0, math.min(23, math.floor(tonumber(data.hour) or 0)))
     local min  = math.max(0, math.min(59, math.floor(tonumber(data.min) or 0)))
     local label = tostring(data.label or ''):sub(1, 40)
-    local alarm = { id = st.nextAlarmId, hour = hour, min = min, label = label, enabled = true }
-    st.nextAlarmId = st.nextAlarmId + 1
+
+    Sql.Wait()
+    local id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_alarms` (`citizenid`, `hour`, `minute`, `label`, `enabled`) VALUES (?, ?, ?, ?, 1)',
+        { st.cid, hour, min, label }
+    )
+    if not id then return nil end
+
+    local alarm = { id = id, hour = hour, min = min, label = label, enabled = true }
     st.alarms[#st.alarms + 1] = alarm
-    saveState(src)
     return alarm
 end)
 
@@ -212,7 +269,8 @@ RegisterCallback('oph3z-phone:server:clock:toggleAlarm', function(src, id)
         if a.id == id then
             a.enabled = not a.enabled
             if not a.enabled then st.alarmLast[a.id] = nil end
-            saveState(src)
+            Sql.Wait()
+            saveAlarm(st.cid, a)
             return a.enabled
         end
     end
@@ -226,7 +284,8 @@ RegisterCallback('oph3z-phone:server:clock:deleteAlarm', function(src, id)
         if st.alarms[i].id == id then
             table.remove(st.alarms, i)
             st.alarmLast[id] = nil
-            saveState(src)
+            Sql.Wait()
+            Sql.Execute('DELETE FROM `oph3z_phone_alarms` WHERE `id` = ? AND `citizenid` = ?', { id, st.cid })
             return true
         end
     end
@@ -309,24 +368,37 @@ RegisterCallback('oph3z-phone:server:clock:addAlarmTone', function(src, input)
     local name = tostring(input.name or ''):gsub('^%s+', ''):gsub('%s+$', ''):sub(1, 40)
     local url  = tostring(input.url or ''):gsub('^%s+', ''):gsub('%s+$', ''):sub(1, 512)
     if name == '' or url == '' then return nil end
-    local item = { id = 'a' .. st.alarmTones.nextId, name = name, url = url }
-    st.alarmTones.nextId = st.alarmTones.nextId + 1
-    st.alarmTones.items[#st.alarmTones.items + 1] = item
-    saveState(src)
+
+    Sql.Wait()
+    local id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_alarm_tones` (`citizenid`, `name`, `url`) VALUES (?, ?, ?)',
+        { st.cid, name, url }
+    )
+    if not id then return nil end
+
+    local item = { id = id, name = name, url = url }
+    st.alarmTones[#st.alarmTones + 1] = item
     return item
 end)
 
 RegisterCallback('oph3z-phone:server:clock:deleteAlarmTone', function(src, id)
     local st = Clock.Ensure(src)
-    if not st or type(id) ~= 'string' then return false end
+    if not st or not tonumber(id) then return false end
+    id = tonumber(id)
+
     local removedUrl
-    for i = #st.alarmTones.items, 1, -1 do
-        if st.alarmTones.items[i].id == id then
-            removedUrl = st.alarmTones.items[i].url
-            table.remove(st.alarmTones.items, i)
+    for i = #st.alarmTones, 1, -1 do
+        if st.alarmTones[i].id == id then
+            removedUrl = st.alarmTones[i].url
+            table.remove(st.alarmTones, i)
         end
     end
-    if removedUrl and st.alarmRingtone == removedUrl then st.alarmRingtone = '' end
-    saveState(src)
+
+    Sql.Wait()
+    Sql.Execute('DELETE FROM `oph3z_phone_alarm_tones` WHERE `id` = ? AND `citizenid` = ?', { id, st.cid })
+    if removedUrl and st.alarmRingtone == removedUrl then
+        st.alarmRingtone = ''
+        saveState(src)
+    end
     return true
 end)

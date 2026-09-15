@@ -4,15 +4,6 @@ local function cidOf(src)
     return GetIdentifier(src)
 end
 
-local function ensureMail(doc)
-    doc.mail = doc.mail or {}
-    local m = doc.mail
-    m.inbox = m.inbox or {}
-    m.sent = m.sent or {}
-    m.nextId = m.nextId or 1
-    return doc
-end
-
 local function clean(value, maxLen)
     if type(value) ~= 'string' then return '' end
     value = value:gsub('^%s+', ''):gsub('%s+$', '')
@@ -37,15 +28,51 @@ local function cleanAttachments(list)
     return out
 end
 
+local function trimMailbox(citizenid, folder)
+    Sql.Execute(
+        'DELETE FROM `oph3z_phone_mail` WHERE `citizenid` = ? AND `folder` = ? AND `id` NOT IN ' ..
+        '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_mail` WHERE `citizenid` = ? AND `folder` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+        { citizenid, folder, citizenid, folder, MAX_MAILBOX }
+    )
+end
+
+local function listFolder(citizenid, folder)
+    local rows = Sql.Query(
+        'SELECT `id`, `addr`, `addr_name`, `subject`, `body`, `attachments`, `is_system`, `is_read`, `ts` ' ..
+        'FROM `oph3z_phone_mail` WHERE `citizenid` = ? AND `folder` = ? ORDER BY `id` DESC LIMIT ?',
+        { citizenid, folder, MAX_MAILBOX }
+    )
+    local out = {}
+    for _, row in ipairs(rows) do
+        local item = {
+            id          = row.id,
+            subject     = row.subject,
+            body        = row.body,
+            attachments = Sql.Decode(row.attachments, nil),
+            ts          = row.ts,
+        }
+        if folder == 'sent' then
+            item.to = row.addr
+            item.toName = row.addr_name
+        else
+            item.from = row.addr
+            item.fromName = row.addr_name
+            item.system = Sql.Bool(row.is_system)
+            item.read = Sql.Bool(row.is_read)
+        end
+        out[#out + 1] = item
+    end
+    return out
+end
+
 local function nameOf(cid)
-    local doc = DB.LoadOrCreate(cid)
-    return (doc.profile and doc.profile.name) or nil
+    local player = DB.Player(cid)
+    return player and player.name or nil
 end
 
 local function deliverToInbox(recipCid, mail)
-    local doc = ensureMail(DB.LoadOrCreate(recipCid))
+    Sql.Wait()
     local item = {
-        id          = doc.mail.nextId,
         from        = mail.from,
         fromName    = mail.fromName,
         subject     = mail.subject,
@@ -55,10 +82,16 @@ local function deliverToInbox(recipCid, mail)
         read        = false,
         ts          = os.time(),
     }
-    doc.mail.nextId = doc.mail.nextId + 1
-    table.insert(doc.mail.inbox, 1, item)
-    while #doc.mail.inbox > MAX_MAILBOX do table.remove(doc.mail.inbox) end
-    DB.Save(recipCid, doc)
+    item.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_mail` (`citizenid`, `folder`, `addr`, `addr_name`, `subject`, `body`, `attachments`, `is_system`, `is_read`, `ts`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)',
+        {
+            recipCid, 'inbox', item.from, item.fromName, item.subject, item.body,
+            Sql.Encode(item.attachments), item.system and 1 or 0, item.ts,
+        }
+    )
+    if not item.id then return nil end
+    trimMailbox(recipCid, 'inbox')
 
     local player = GetPlayerByCitizenId(recipCid)
     if player then
@@ -78,8 +111,16 @@ end
 RegisterCallback('oph3z-phone:server:mail:get', function(src)
     local cid = cidOf(src)
     if not cid then return {} end
-    local doc = ensureMail(DB.EnsureMail(cid, DB.LoadOrCreate(cid)))
-    return { address = doc.mail.address, inbox = doc.mail.inbox, sent = doc.mail.sent }
+
+    local player = DB.Player(cid)
+    if not player then return {} end
+
+    Sql.Wait()
+    return {
+        address = player.mail,
+        inbox   = listFolder(cid, 'inbox'),
+        sent    = listFolder(cid, 'sent'),
+    }
 end)
 
 RegisterCallback('oph3z-phone:server:mail:send', function(src, data)
@@ -96,12 +137,14 @@ RegisterCallback('oph3z-phone:server:mail:send', function(src, data)
     local recipCid = DB.GetCitizenIdByMail(toAddr)
     if not recipCid then return { ok = false, reason = 'notfound' } end
 
-    local senderDoc = ensureMail(DB.EnsureMail(cid, DB.LoadOrCreate(cid)))
-    local fromAddr = senderDoc.mail.address
-    local fromName = (senderDoc.profile and senderDoc.profile.name) or fromAddr
+    local sender = DB.Player(cid)
+    if not sender then return { ok = false, reason = 'bad' } end
 
+    local fromAddr = sender.mail
+    local fromName = sender.name or fromAddr
+
+    Sql.Wait()
     local sentItem = {
-        id          = senderDoc.mail.nextId,
         to          = toAddr,
         toName      = nameOf(recipCid) or toAddr,
         subject     = subject,
@@ -109,10 +152,12 @@ RegisterCallback('oph3z-phone:server:mail:send', function(src, data)
         attachments = attachments,
         ts          = os.time(),
     }
-    senderDoc.mail.nextId = senderDoc.mail.nextId + 1
-    table.insert(senderDoc.mail.sent, 1, sentItem)
-    while #senderDoc.mail.sent > MAX_MAILBOX do table.remove(senderDoc.mail.sent) end
-    DB.Save(cid, senderDoc)
+    sentItem.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_mail` (`citizenid`, `folder`, `addr`, `addr_name`, `subject`, `body`, `attachments`, `is_system`, `is_read`, `ts`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?)',
+        { cid, 'sent', sentItem.to, sentItem.toName, subject, body, Sql.Encode(attachments), sentItem.ts }
+    )
+    trimMailbox(cid, 'sent')
 
     deliverToInbox(recipCid, {
         from = fromAddr, fromName = fromName,
@@ -125,23 +170,24 @@ end)
 RegisterCallback('oph3z-phone:server:mail:read', function(src, id)
     local cid = cidOf(src)
     if not cid then return false end
-    local doc = ensureMail(DB.LoadOrCreate(cid))
-    for _, m in ipairs(doc.mail.inbox) do
-        if m.id == id then m.read = true break end
-    end
-    DB.Save(cid, doc)
+
+    Sql.Wait()
+    Sql.Execute(
+        'UPDATE `oph3z_phone_mail` SET `is_read` = 1 WHERE `citizenid` = ? AND `id` = ?',
+        { cid, id }
+    )
     return true
 end)
 
 RegisterCallback('oph3z-phone:server:mail:delete', function(src, data)
     local cid = cidOf(src)
     if not cid or type(data) ~= 'table' then return false end
-    local doc = ensureMail(DB.LoadOrCreate(cid))
-    local folder = (data.folder == 'sent') and doc.mail.sent or doc.mail.inbox
-    for i = #folder, 1, -1 do
-        if folder[i].id == data.id then table.remove(folder, i) end
-    end
-    DB.Save(cid, doc)
+
+    Sql.Wait()
+    Sql.Execute(
+        'DELETE FROM `oph3z_phone_mail` WHERE `citizenid` = ? AND `folder` = ? AND `id` = ?',
+        { cid, (data.folder == 'sent') and 'sent' or 'inbox', data.id }
+    )
     return true
 end)
 

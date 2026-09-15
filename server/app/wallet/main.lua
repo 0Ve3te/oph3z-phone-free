@@ -4,11 +4,13 @@ local function cidOf(src)
     return GetIdentifier(src)
 end
 
-local function ensureTx(doc)
-    doc.wallet = doc.wallet or {}
-    doc.wallet.transactions = doc.wallet.transactions or {}
-    doc.wallet.nextTxId = doc.wallet.nextTxId or 1
-    return doc
+local function listTx(citizenid)
+    Sql.Wait()
+    return Sql.Query(
+        'SELECT `id`, `kind`, `amount`, `party`, `number`, `note`, `ts` FROM `oph3z_phone_transactions` ' ..
+        'WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?',
+        { citizenid, MAX_TX }
+    )
 end
 
 local function bankOf(src)
@@ -21,23 +23,28 @@ local function comma(n)
 end
 
 local function logTx(citizenid, tx)
-    local doc = ensureTx(DB.LoadOrCreate(citizenid))
-    tx.id = doc.wallet.nextTxId
     tx.ts = tx.ts or os.time()
-    doc.wallet.nextTxId = doc.wallet.nextTxId + 1
-    table.insert(doc.wallet.transactions, 1, tx)
-    while #doc.wallet.transactions > MAX_TX do table.remove(doc.wallet.transactions) end
-    DB.SaveNow(citizenid, doc)
+
+    Sql.Wait()
+    tx.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_transactions` (`citizenid`, `kind`, `amount`, `party`, `number`, `note`, `ts`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        { citizenid, tx.kind, math.floor(tonumber(tx.amount) or 0), tx.party, tx.number, tx.note, tx.ts }
+    )
+    Sql.Execute(
+        'DELETE FROM `oph3z_phone_transactions` WHERE `citizenid` = ? AND `id` NOT IN ' ..
+        '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_transactions` WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+        { citizenid, citizenid, MAX_TX }
+    )
     return tx
 end
 
 RegisterCallback('oph3z-phone:server:wallet:get', function(src)
     local cid = cidOf(src)
     if not cid then return {} end
-    local doc = ensureTx(DB.LoadOrCreate(cid))
     return {
         balance      = bankOf(src),
-        transactions = doc.wallet.transactions,
+        transactions = listTx(cid),
         bills        = (BillsProvider.Get and BillsProvider.Get(cid, src)) or {},
         serverId     = src,
     }
@@ -62,8 +69,9 @@ RegisterCallback('oph3z-phone:server:wallet:send', function(src, data)
     if not recipCid then return { ok = false, reason = 'notfound' } end
     if recipCid == cid then return { ok = false, reason = 'self' } end
 
-    local recipDoc = DB.EnsurePhone(recipCid, DB.LoadOrCreate(recipCid))
-    local recipDigits = DB.Digits(recipDoc.phone.numberRaw)
+    local recipPlayer = DB.Player(recipCid)
+    if not recipPlayer then return { ok = false, reason = 'notfound' } end
+    local recipDigits = DB.Digits(recipPlayer.numberRaw)
 
     local note = tostring(data.note or ''):sub(1, 80)
 
@@ -76,8 +84,7 @@ RegisterCallback('oph3z-phone:server:wallet:send', function(src, data)
         return { ok = false, reason = 'failed' }
     end
 
-    local myDoc = DB.EnsurePhone(cid, DB.LoadOrCreate(cid))
-    local myNumber = DB.Digits(myDoc.phone.numberRaw)
+    local myNumber = DB.NumberOf(cid)
     local myContactForRecip = DB.ResolveContact(cid, recipDigits)
     local recipName = (myContactForRecip and myContactForRecip.name) or DB.FormatNumber(recipDigits)
 

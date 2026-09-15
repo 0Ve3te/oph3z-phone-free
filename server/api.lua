@@ -5,7 +5,7 @@ end
 local function docOf(src)
     local cid = cidOf(src)
     if not cid then return nil, nil end
-    return DB.EnsurePhone(cid, DB.LoadOrCreate(cid)), cid
+    return DB.Player(cid), cid
 end
 
 exports('GetCitizenId', function(src)
@@ -14,20 +14,20 @@ end)
 
 -- Formatted number, e.g. "555-0142".
 exports('GetPhoneNumber', function(src)
-    local doc = docOf(src)
-    return doc and doc.phone.number or nil
+    local player = docOf(src)
+    return player and player.number or nil
 end)
 
 -- Digits only, e.g. "5550142".
 exports('GetPhoneNumberRaw', function(src)
-    local doc = docOf(src)
-    return doc and DB.Digits(doc.phone.numberRaw) or nil
+    local player = docOf(src)
+    return player and DB.Digits(player.numberRaw) or nil
 end)
 
 -- The player's saved contacts: { { id, name, number, notes, img, favorite }, ... }
 exports('GetContacts', function(src)
-    local doc = docOf(src)
-    return doc and doc.phone.contacts or {}
+    local _, cid = docOf(src)
+    return cid and DB.GetContacts(cid) or {}
 end)
 
 -- Resolve one contact by number (digits or formatted). Returns the contact or nil.
@@ -39,37 +39,43 @@ end)
 
 -- The player's gallery: { { id, url, type, thumb, favorite, ts }, ... }
 exports('GetPhotos', function(src)
-    local doc = docOf(src)
-    return doc and doc.photos and doc.photos.items or {}
+    local cid = cidOf(src)
+    if not cid then return {} end
+    Sql.Wait()
+    return Sql.Query(
+        'SELECT `id`, `url`, `type`, `thumb`, `duration`, `favorite`, `ts` FROM `oph3z_phone_photos` ' ..
+        'WHERE `citizenid` = ? ORDER BY `id` ASC',
+        { cid }
+    )
 end)
 
 -- Recent calls: { { id, number, name, img, direction, missed, ts }, ... }
 exports('GetRecents', function(src)
-    local doc = docOf(src)
-    return doc and doc.phone.recents or {}
+    local _, cid = docOf(src)
+    return cid and DB.GetRecents(cid) or {}
 end)
 
 -- Airplane mode on/off.
 exports('IsAirplaneMode', function(src)
-    local doc = docOf(src)
-    return (doc and doc.settings and doc.settings.airplane) and true or false
+    local cid = cidOf(src)
+    return (cid and DB.Settings(cid).airplane) and true or false
 end)
 
 exports('GetLanguage', function(src)
-    local doc = docOf(src)
-    return (doc and doc.settings and doc.settings.language) or Config.DefaultLocale or 'en'
+    local cid = cidOf(src)
+    return (cid and DB.Settings(cid).language) or Config.DefaultLocale or 'en'
 end)
 
 -- Blocked numbers map: { [digits] = { number, name, ts }, ... }
 exports('GetBlockedNumbers', function(src)
-    local doc = docOf(src)
-    return doc and doc.phone.blocked or {}
+    local cid = cidOf(src)
+    return cid and DB.GetBlocked(cid) or {}
 end)
 
 -- Is a number blocked by this player?
 exports('IsBlocked', function(src, number)
-    local doc = docOf(src)
-    return doc and DB.IsBlocked(doc, DB.Digits(number)) or false
+    local cid = cidOf(src)
+    return cid and DB.IsBlocked(cid, DB.Digits(number)) or false
 end)
 
 exports('PushNotification', function(src, data)

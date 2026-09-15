@@ -1,19 +1,30 @@
 local MAX_NOTIFS = 50
-
-local function ensureNotifs(doc)
-    doc.notifications = doc.notifications or {}
-    doc.notifications.items = doc.notifications.items or {}
-    doc.notifications.nextId = doc.notifications.nextId or 1
-    return doc
-end
+local TRIM_EVERY = 25
 
 Notif = Notif or {}
+
+local function hydrate(rows)
+    local out = {}
+    for _, row in ipairs(rows) do
+        out[#out + 1] = {
+            id    = row.id,
+            app   = row.app,
+            title = row.title,
+            body  = row.body,
+            icon  = row.icon,
+            route = Sql.Decode(row.route, nil),
+            ts    = row.ts,
+            read  = Sql.Bool(row.is_read),
+        }
+    end
+    return out
+end
 
 function Notif.Push(citizenid, data)
     if not citizenid or type(data) ~= 'table' then return end
 
-    local doc = ensureNotifs(DB.LoadOrCreate(citizenid))
-    local s = doc.settings or {}
+    Sql.Wait()
+    local s = DB.Settings(citizenid)
     if s.notifMaster == false then return end
     local appId = data.app or 'system'
     if s.notifApps and s.notifApps[appId] == false then return end
@@ -30,24 +41,34 @@ function Notif.Push(citizenid, data)
     local title = data.title or (data.titleKey and loc(data.titleKey, data.titleArgs)) or ''
     local body  = data.body or (data.bodyKey and loc(data.bodyKey, data.bodyArgs)) or ''
 
-    local n = doc.notifications
+    local queued = (s.airplane == true)
     local item = {
-        id    = n.nextId,
-        app   = data.app or 'system',
-        title = tostring(title),
+        app   = appId,
+        title = tostring(title):sub(1, 160),
         body  = tostring(body),
         icon  = data.icon,
         route = data.route,
         ts    = os.time(),
         read  = false,
-        queued = (s.airplane == true) or nil,
+        queued = queued or nil,
     }
-    n.nextId = n.nextId + 1
-    n.items[#n.items + 1] = item
-    while #n.items > MAX_NOTIFS do table.remove(n.items, 1) end
-    DB.Save(citizenid, doc)
 
-    if s.airplane == true then return end
+    item.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_notifications` (`citizenid`, `app`, `title`, `body`, `icon`, `route`, `ts`, `is_read`, `queued`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)',
+        { citizenid, item.app, item.title, item.body, item.icon, Sql.Encode(item.route), item.ts, queued and 1 or 0 }
+    )
+    if not item.id then return end
+
+    if math.random(TRIM_EVERY) == 1 then
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_notifications` WHERE `citizenid` = ? AND `id` NOT IN ' ..
+            '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_notifications` WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+            { citizenid, citizenid, MAX_NOTIFS }
+        )
+    end
+
+    if queued then return end
 
     local player = GetPlayerByCitizenId(citizenid)
     if player then
@@ -57,67 +78,71 @@ end
 
 function Notif.Release(citizenid)
     if not citizenid then return false end
-    local doc = ensureNotifs(DB.LoadOrCreate(citizenid))
-    local changed = false
-    for _, it in ipairs(doc.notifications.items) do
-        if it.queued then it.queued = nil; changed = true end
-    end
-    if changed then DB.Save(citizenid, doc) end
-    return changed
+    Sql.Wait()
+    return Sql.Execute(
+        'UPDATE `oph3z_phone_notifications` SET `queued` = 0 WHERE `citizenid` = ? AND `queued` = 1',
+        { citizenid }
+    ) > 0
 end
 
 RegisterCallback('oph3z-phone:server:notifications:get', function(src)
     local cid = DB.GetCitizenId(src)
     if not cid then return {} end
-    local doc = ensureNotifs(DB.LoadOrCreate(cid))
-    local out = {}
-    for i = #doc.notifications.items, 1, -1 do
-        if not doc.notifications.items[i].queued then
-            out[#out + 1] = doc.notifications.items[i]
-        end
-    end
-    return out
+
+    Sql.Wait()
+    return hydrate(Sql.Query(
+        'SELECT `id`, `app`, `title`, `body`, `icon`, `route`, `ts`, `is_read` FROM `oph3z_phone_notifications` ' ..
+        'WHERE `citizenid` = ? AND `queued` = 0 ORDER BY `id` DESC LIMIT ?',
+        { cid, MAX_NOTIFS }
+    ))
 end)
 
 RegisterCallback('oph3z-phone:server:notifications:read', function(src, input)
     local cid = DB.GetCitizenId(src)
     if not cid or type(input) ~= 'table' then return false end
-    local doc = ensureNotifs(DB.LoadOrCreate(cid))
-    for _, it in ipairs(doc.notifications.items) do
-        if input.all
-            or (input.id and it.id == input.id)
-            or (input.app and it.app == input.app)
-            or (input.number and it.route and it.route.number == input.number)
-            or (input.gid and it.route and it.route.gid == input.gid) then
-            it.read = true
-        end
+
+    Sql.Wait()
+    if input.all then
+        Sql.Execute('UPDATE `oph3z_phone_notifications` SET `is_read` = 1 WHERE `citizenid` = ?', { cid })
+    elseif input.id then
+        Sql.Execute('UPDATE `oph3z_phone_notifications` SET `is_read` = 1 WHERE `citizenid` = ? AND `id` = ?', { cid, input.id })
+    elseif input.app then
+        Sql.Execute('UPDATE `oph3z_phone_notifications` SET `is_read` = 1 WHERE `citizenid` = ? AND `app` = ?', { cid, input.app })
+    elseif input.number then
+        Sql.Execute(
+            'UPDATE `oph3z_phone_notifications` SET `is_read` = 1 WHERE `citizenid` = ? AND `route` LIKE ?',
+            { cid, ('%%"number":"%s"%%'):format(tostring(input.number)) }
+        )
+    elseif input.gid then
+        Sql.Execute(
+            'UPDATE `oph3z_phone_notifications` SET `is_read` = 1 WHERE `citizenid` = ? AND `route` LIKE ?',
+            { cid, ('%%"gid":"%s"%%'):format(tostring(input.gid)) }
+        )
     end
-    DB.Save(cid, doc)
     return true
 end)
 
 RegisterCallback('oph3z-phone:server:notifications:clear', function(src, input)
     local cid = DB.GetCitizenId(src)
     if not cid then return false end
-    local doc = ensureNotifs(DB.LoadOrCreate(cid))
-    local items = doc.notifications.items
 
+    Sql.Wait()
     if input and input.id then
-        for i = #items, 1, -1 do
-            if items[i].id == input.id then table.remove(items, i) end
-        end
-    elseif input and (input.number or input.gid or input.app) then
-        for i = #items, 1, -1 do
-            local it = items[i]
-            if (input.number and it.route and it.route.number == input.number)
-                or (input.gid and it.route and it.route.gid == input.gid)
-                or (input.app and it.app == input.app) then
-                table.remove(items, i)
-            end
-        end
+        Sql.Execute('DELETE FROM `oph3z_phone_notifications` WHERE `citizenid` = ? AND `id` = ?', { cid, input.id })
+    elseif input and input.app then
+        Sql.Execute('DELETE FROM `oph3z_phone_notifications` WHERE `citizenid` = ? AND `app` = ?', { cid, input.app })
+    elseif input and input.number then
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_notifications` WHERE `citizenid` = ? AND `route` LIKE ?',
+            { cid, ('%%"number":"%s"%%'):format(tostring(input.number)) }
+        )
+    elseif input and input.gid then
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_notifications` WHERE `citizenid` = ? AND `route` LIKE ?',
+            { cid, ('%%"gid":"%s"%%'):format(tostring(input.gid)) }
+        )
     else
-        doc.notifications.items = {}
+        Sql.Execute('DELETE FROM `oph3z_phone_notifications` WHERE `citizenid` = ?', { cid })
     end
-    DB.Save(cid, doc)
     return true
 end)

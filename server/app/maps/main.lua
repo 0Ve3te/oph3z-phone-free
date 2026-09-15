@@ -1,31 +1,30 @@
-local function ensureMaps(doc)
-    doc.maps = doc.maps or {}
-    doc.maps.blips = doc.maps.blips or {}
-    doc.maps.nextId = doc.maps.nextId or 1
-    return doc
-end
-
 RegisterCallback('oph3z-phone:server:maps:get', function(source)
     local cid = DB.GetCitizenId(source)
     if not cid then return {} end
-    return ensureMaps(DB.LoadOrCreate(cid)).maps.blips
+
+    Sql.Wait()
+    return Sql.Query(
+        'SELECT `id`, `label`, `x`, `y`, `ts` FROM `oph3z_phone_blips` WHERE `citizenid` = ? ORDER BY `id` ASC',
+        { cid }
+    )
 end)
 
 RegisterCallback('oph3z-phone:server:maps:add', function(source, input)
     local cid = DB.GetCitizenId(source)
     if not cid or type(input) ~= 'table' or not input.x or not input.y then return nil end
 
-    local doc = ensureMaps(DB.LoadOrCreate(cid))
+    Sql.Wait()
     local blip = {
-        id    = doc.maps.nextId,
         label = tostring(input.label or 'Saved place'):sub(1, 40),
         x     = tonumber(input.x) + 0.0,
         y     = tonumber(input.y) + 0.0,
         ts    = os.time(),
     }
-    doc.maps.nextId = doc.maps.nextId + 1
-    doc.maps.blips[#doc.maps.blips + 1] = blip
-    DB.Save(cid, doc)
+    blip.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_blips` (`citizenid`, `label`, `x`, `y`, `ts`) VALUES (?, ?, ?, ?, ?)',
+        { cid, blip.label, blip.x, blip.y, blip.ts }
+    )
+    if not blip.id then return nil end
     return blip
 end)
 
@@ -33,26 +32,18 @@ RegisterCallback('oph3z-phone:server:maps:move', function(source, input)
     local cid = DB.GetCitizenId(source)
     if not cid or type(input) ~= 'table' or not input.id then return false end
 
-    local doc = ensureMaps(DB.LoadOrCreate(cid))
-    for _, b in ipairs(doc.maps.blips) do
-        if b.id == input.id then
-            b.x = tonumber(input.x) + 0.0
-            b.y = tonumber(input.y) + 0.0
-            DB.Save(cid, doc)
-            return true
-        end
-    end
-    return false
+    Sql.Wait()
+    return Sql.Execute(
+        'UPDATE `oph3z_phone_blips` SET `x` = ?, `y` = ? WHERE `id` = ? AND `citizenid` = ?',
+        { tonumber(input.x) + 0.0, tonumber(input.y) + 0.0, input.id, cid }
+    ) > 0
 end)
 
 RegisterCallback('oph3z-phone:server:maps:delete', function(source, id)
     local cid = DB.GetCitizenId(source)
     if not cid or not id then return false end
 
-    local doc = ensureMaps(DB.LoadOrCreate(cid))
-    for i = #doc.maps.blips, 1, -1 do
-        if doc.maps.blips[i].id == id then table.remove(doc.maps.blips, i) end
-    end
-    DB.Save(cid, doc)
+    Sql.Wait()
+    Sql.Execute('DELETE FROM `oph3z_phone_blips` WHERE `citizenid` = ? AND `id` = ?', { cid, id })
     return true
 end)

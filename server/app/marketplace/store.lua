@@ -1,86 +1,26 @@
 Market = Market or {}
 
-local RESOURCE = GetCurrentResourceName()
-local DIR = (Config.DataFolder or 'data') .. '/marketplace'
-
 Market.Categories = { ads = true, cars = true, items = true, houses = true, other = true }
 
-local cache = {}
+local COLUMNS = '`id`, `seller_cid`, `category`, `title`, `description`, `price`, `media`, `seller`, ' ..
+    '`allow_calls`, `allow_msg`, `created_at`, `updated_at`'
 
-CreateThread(function()
-    DB.EnsureFolder(DIR)
-end)
-
-local function readFile(name)
-    if cache[name] then return cache[name] end
-    local raw = LoadResourceFile(RESOURCE, ('%s/%s'):format(DIR, name))
-    local decoded
-    if raw and raw ~= '' then
-        local ok, res = pcall(json.decode, raw)
-        decoded = (ok and type(res) == 'table') and res or {}
-    else
-        decoded = {}
-    end
-    cache[name] = decoded
-    return decoded
-end
-
-local function writeFile(name, tbl)
-    cache[name] = tbl
-    SaveResourceFile(RESOURCE, ('%s/%s'):format(DIR, name), json.encode(tbl), -1)
-end
-
-local dirtyFiles = {}
-
-local function markDirty(name, tbl)
-    cache[name] = tbl
-    dirtyFiles[name] = true
-end
-
-local function flushFiles()
-    for name in pairs(dirtyFiles) do
-        dirtyFiles[name] = nil
-        if cache[name] then writeFile(name, cache[name]) end
-    end
-end
-
-CreateThread(function()
-    while true do
-        Wait(10000)
-        flushFiles()
-    end
-end)
-
-AddEventHandler('onResourceStop', function(res)
-    if res == RESOURCE then flushFiles() end
-end)
-
-local function listings() return readFile('listings.json') end
-local function meta() return readFile('_meta.json') end
-local function saveListings() markDirty('listings.json', listings()) end
-local function saveMeta() writeFile('_meta.json', meta()) end
-
-local function nextId(key)
-    local m = meta()
-    m[key] = (m[key] or 0) + 1
-    saveMeta()
-    return m[key]
-end
-
-function Market.Get(id)
-    if id == nil then return nil end
-    return listings()[tostring(id)]
-end
-
-function Market.All() return listings() end
-
-function Market.List(filter)
-    local out = {}
-    for _, l in pairs(listings()) do
-        if not filter or filter(l) then out[#out + 1] = l end
-    end
-    table.sort(out, function(a, b) return (a.createdAt or 0) > (b.createdAt or 0) end)
-    return out
+local function hydrate(row)
+    if not row then return nil end
+    return {
+        id         = row.id,
+        sellerCid  = row.seller_cid,
+        category   = row.category,
+        title      = row.title,
+        desc       = row.description or '',
+        price      = tonumber(row.price) or 0,
+        media      = Sql.Decode(row.media, {}),
+        seller     = Sql.Decode(row.seller, {}),
+        allowCalls = Sql.Bool(row.allow_calls),
+        allowMsg   = Sql.Bool(row.allow_msg),
+        createdAt  = row.created_at,
+        updatedAt  = row.updated_at,
+    }
 end
 
 local function cleanMedia(media)
@@ -111,6 +51,27 @@ local function clampPrice(p)
     return math.floor(p)
 end
 
+function Market.Get(id)
+    if id == nil then return nil end
+    Sql.Wait()
+    return hydrate(Sql.Single(
+        ('SELECT %s FROM `oph3z_phone_listings` WHERE `id` = ?'):format(COLUMNS),
+        { tonumber(id) }
+    ))
+end
+
+function Market.List(filter)
+    Sql.Wait()
+    local out = {}
+    for _, row in ipairs(Sql.Query(
+        ('SELECT %s FROM `oph3z_phone_listings` ORDER BY `created_at` DESC'):format(COLUMNS)
+    )) do
+        local listing = hydrate(row)
+        if not filter or filter(listing) then out[#out + 1] = listing end
+    end
+    return out
+end
+
 function Market.Create(sellerCid, seller, data)
     if not sellerCid or type(data) ~= 'table' then return nil, 'bad' end
     local title = tostring(data.title or ''):sub(1, 80)
@@ -121,9 +82,9 @@ function Market.Create(sellerCid, seller, data)
     local allowMsg   = data.allowMsg == true
     if not allowCalls and not allowMsg then return nil, 'contact' end
 
-    local id = nextId('nextListingId')
+    Sql.Wait()
+    local now = os.time()
     local l = {
-        id = id,
         sellerCid = sellerCid,
         category = normCategory(data.category),
         title = title,
@@ -133,11 +94,21 @@ function Market.Create(sellerCid, seller, data)
         seller = seller,
         allowCalls = allowCalls,
         allowMsg = allowMsg,
-        createdAt = os.time(),
-        updatedAt = os.time(),
+        createdAt = now,
+        updatedAt = now,
     }
-    listings()[tostring(id)] = l
-    saveListings()
+
+    l.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_listings` (`seller_cid`, `category`, `title`, `description`, `price`, ' ..
+        '`media`, `seller`, `allow_calls`, `allow_msg`, `created_at`, `updated_at`) ' ..
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        {
+            l.sellerCid, l.category, l.title, l.desc, l.price,
+            Sql.Encode(l.media), Sql.Encode(l.seller),
+            l.allowCalls and 1 or 0, l.allowMsg and 1 or 0, now, now,
+        }
+    )
+    if not l.id then return nil, 'bad' end
     return l, nil
 end
 
@@ -167,11 +138,21 @@ end
 
 function Market.Save(l)
     if not l or not l.id then return end
-    listings()[tostring(l.id)] = l
-    saveListings()
+    Sql.Wait()
+    Sql.Execute(
+        'UPDATE `oph3z_phone_listings` SET `category` = ?, `title` = ?, `description` = ?, `price` = ?, ' ..
+        '`media` = ?, `seller` = ?, `allow_calls` = ?, `allow_msg` = ?, `updated_at` = ? WHERE `id` = ?',
+        {
+            l.category, l.title, l.desc, l.price,
+            Sql.Encode(l.media), Sql.Encode(l.seller),
+            l.allowCalls and 1 or 0, l.allowMsg and 1 or 0,
+            l.updatedAt or os.time(), l.id,
+        }
+    )
 end
 
 function Market.Delete(id)
-    listings()[tostring(id)] = nil
-    saveListings()
+    if id == nil then return end
+    Sql.Wait()
+    Sql.Execute('DELETE FROM `oph3z_phone_listings` WHERE `id` = ?', { tonumber(id) })
 end

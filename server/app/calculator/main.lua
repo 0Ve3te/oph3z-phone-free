@@ -4,17 +4,15 @@ local function cidOf(src)
     return GetIdentifier(src)
 end
 
-local function ensureCalc(doc)
-    doc.calc = doc.calc or {}
-    doc.calc.history = doc.calc.history or {}
-    doc.calc.nextId = doc.calc.nextId or 1
-    return doc
-end
-
 RegisterCallback('oph3z-phone:server:calc:get', function(src)
     local cid = cidOf(src)
     if not cid then return {} end
-    return ensureCalc(DB.LoadOrCreate(cid)).calc.history
+
+    Sql.Wait()
+    return Sql.Query(
+        'SELECT `id`, `expr`, `value`, `ts` FROM `oph3z_phone_calc` WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?',
+        { cid, MAX_HISTORY }
+    )
 end)
 
 RegisterCallback('oph3z-phone:server:calc:add', function(src, entry)
@@ -24,31 +22,36 @@ RegisterCallback('oph3z-phone:server:calc:add', function(src, entry)
     local value = entry.value
     if expr == '' or type(value) ~= 'number' then return nil end
 
-    local doc = ensureCalc(DB.LoadOrCreate(cid))
-    local item = { id = doc.calc.nextId, expr = expr, value = value, ts = os.time() }
-    doc.calc.nextId = doc.calc.nextId + 1
-    table.insert(doc.calc.history, 1, item)
-    while #doc.calc.history > MAX_HISTORY do table.remove(doc.calc.history) end
-    DB.Save(cid, doc)
+    Sql.Wait()
+    local item = { expr = expr, value = value, ts = os.time() }
+    item.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_calc` (`citizenid`, `expr`, `value`, `ts`) VALUES (?, ?, ?, ?)',
+        { cid, expr, value, item.ts }
+    )
+    if not item.id then return nil end
+
+    Sql.Execute(
+        'DELETE FROM `oph3z_phone_calc` WHERE `citizenid` = ? AND `id` NOT IN ' ..
+        '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_calc` WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+        { cid, cid, MAX_HISTORY }
+    )
     return item
 end)
 
 RegisterCallback('oph3z-phone:server:calc:delete', function(src, id)
     local cid = cidOf(src)
     if not cid then return false end
-    local doc = ensureCalc(DB.LoadOrCreate(cid))
-    for i = #doc.calc.history, 1, -1 do
-        if doc.calc.history[i].id == id then table.remove(doc.calc.history, i) end
-    end
-    DB.Save(cid, doc)
+
+    Sql.Wait()
+    Sql.Execute('DELETE FROM `oph3z_phone_calc` WHERE `citizenid` = ? AND `id` = ?', { cid, id })
     return true
 end)
 
 RegisterCallback('oph3z-phone:server:calc:clear', function(src)
     local cid = cidOf(src)
     if not cid then return false end
-    local doc = ensureCalc(DB.LoadOrCreate(cid))
-    doc.calc.history = {}
-    DB.Save(cid, doc)
+
+    Sql.Wait()
+    Sql.Execute('DELETE FROM `oph3z_phone_calc` WHERE `citizenid` = ?', { cid })
     return true
 end)

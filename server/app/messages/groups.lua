@@ -1,42 +1,121 @@
-local GROUP_PREFIX = 'group_'
 local MAX_ITEMS = 200
 
 local function genId()
     return ('%d%04d'):format(os.time(), math.random(0, 9999))
 end
 
-local function groupPath(gid)
-    return ('%s/%s%s.json'):format(Config.DataFolder, GROUP_PREFIX, gid)
-end
-
 local function validGid(gid)
     return type(gid) == 'string' and gid:match('^[%w_-]+$') ~= nil
 end
 
+local function selfNumber(cid)
+    return DB.NumberOf(cid)
+end
+
 local function loadGroup(gid)
     if not validGid(gid) then return nil end
-    local raw = LoadResourceFile(GetCurrentResourceName(), groupPath(gid))
-    if not raw or raw == '' then return nil end
-    local ok, decoded = pcall(json.decode, raw)
-    return (ok and type(decoded) == 'table') and decoded or nil
-end
 
-local function saveGroup(group)
-    if not group or not validGid(group.gid) then return false end
-    group.updatedAt = os.time()
-    SaveResourceFile(GetCurrentResourceName(), groupPath(group.gid),
-        json.encode(group, { indent = true }), -1)
-    return true
-end
+    Sql.Wait()
+    local row = Sql.Single(
+        'SELECT `gid`, `name`, `photo`, `owner`, `created_at` FROM `oph3z_phone_groups` WHERE `gid` = ?',
+        { gid }
+    )
+    if not row then return nil end
 
-local function deleteGroupFile(gid)
-    if validGid(gid) then
-        SaveResourceFile(GetCurrentResourceName(), groupPath(gid), '', -1)
+    local group = {
+        gid = row.gid,
+        name = row.name,
+        photo = row.photo,
+        owner = row.owner,
+        createdAt = row.created_at,
+        members = {},
+        items = {},
+        reads = {},
+    }
+
+    for _, m in ipairs(Sql.Query(
+        'SELECT `number`, `name`, `joined_at` FROM `oph3z_phone_group_members` WHERE `gid` = ? ORDER BY `joined_at` ASC',
+        { gid }
+    )) do
+        group.members[#group.members + 1] = { number = m.number, name = m.name, joinedAt = m.joined_at }
     end
+
+    local byId = {}
+    for _, m in ipairs(Sql.Query(
+        'SELECT `id`, `from_number`, `type`, `body`, `meta`, `ts` FROM `oph3z_phone_group_messages` ' ..
+        'WHERE `gid` = ? ORDER BY `id` ASC',
+        { gid }
+    )) do
+        local item = {
+            id = m.id,
+            from = m.from_number or '',
+            type = m.type,
+            body = m.body,
+            meta = Sql.Decode(m.meta, nil),
+            ts = m.ts,
+        }
+        group.items[#group.items + 1] = item
+        byId[m.id] = item
+    end
+
+    for _, r in ipairs(Sql.Query(
+        'SELECT r.`msg_id`, r.`number`, r.`emoji` FROM `oph3z_phone_group_reactions` r ' ..
+        'INNER JOIN `oph3z_phone_group_messages` m ON m.`id` = r.`msg_id` WHERE m.`gid` = ?',
+        { gid }
+    )) do
+        local item = byId[r.msg_id]
+        if item then
+            item.reactions = item.reactions or {}
+            item.reactions[r.number] = r.emoji
+        end
+    end
+
+    for _, r in ipairs(Sql.Query('SELECT `number`, `last_id` FROM `oph3z_phone_group_reads` WHERE `gid` = ?', { gid })) do
+        group.reads[r.number] = r.last_id
+    end
+
+    return group
 end
 
-local function selfNumber(cid)
-    return DB.Digits(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)).phone.numberRaw)
+local function saveGroupRow(group)
+    Sql.Execute(
+        'UPDATE `oph3z_phone_groups` SET `name` = ?, `photo` = ?, `owner` = ? WHERE `gid` = ?',
+        { group.name, group.photo, group.owner, group.gid }
+    )
+end
+
+local function deleteGroup(gid)
+    if not validGid(gid) then return end
+    Sql.Execute(
+        'DELETE r FROM `oph3z_phone_group_reactions` r INNER JOIN `oph3z_phone_group_messages` m ' ..
+        'ON m.`id` = r.`msg_id` WHERE m.`gid` = ?',
+        { gid }
+    )
+    Sql.Execute('DELETE FROM `oph3z_phone_group_messages` WHERE `gid` = ?', { gid })
+    Sql.Execute('DELETE FROM `oph3z_phone_group_members` WHERE `gid` = ?', { gid })
+    Sql.Execute('DELETE FROM `oph3z_phone_group_reads` WHERE `gid` = ?', { gid })
+    Sql.Execute('DELETE FROM `oph3z_phone_groups` WHERE `gid` = ?', { gid })
+end
+
+local function addMemberRow(gid, number)
+    Sql.Execute(
+        'INSERT INTO `oph3z_phone_group_members` (`gid`, `number`, `joined_at`) VALUES (?, ?, ?) ' ..
+        'ON DUPLICATE KEY UPDATE `gid` = `gid`',
+        { gid, number, os.time() }
+    )
+end
+
+local function removeMemberRow(gid, number)
+    Sql.Execute('DELETE FROM `oph3z_phone_group_members` WHERE `gid` = ? AND `number` = ?', { gid, number })
+    Sql.Execute('DELETE FROM `oph3z_phone_group_reads` WHERE `gid` = ? AND `number` = ?', { gid, number })
+end
+
+local function setRead(gid, number, lastId)
+    Sql.Execute(
+        'INSERT INTO `oph3z_phone_group_reads` (`gid`, `number`, `last_id`) VALUES (?, ?, ?) ' ..
+        'ON DUPLICATE KEY UPDATE `last_id` = VALUES(`last_id`)',
+        { gid, number, lastId }
+    )
 end
 
 local function memberEntry(group, number)
@@ -55,40 +134,6 @@ local function onlineSrc(number)
     if not cid then return nil, nil end
     local p = GetPlayerByCitizenId(cid)
     return p and p.PlayerData.source or nil, cid
-end
-
-local function addGidToPlayer(number, gid)
-    local cid = DB.GetCitizenIdByNumber(number)
-    if not cid then return end
-    local doc = DB.LoadOrCreate(cid)
-    doc.messages = doc.messages or {}
-    doc.messages.groupIds = doc.messages.groupIds or {}
-    for _, g in ipairs(doc.messages.groupIds) do
-        if g == gid then return end
-    end
-    doc.messages.groupIds[#doc.messages.groupIds + 1] = gid
-    DB.SaveNow(cid, doc)
-end
-
-local function removeGidFromPlayer(number, gid)
-    local cid = DB.GetCitizenIdByNumber(number)
-    if not cid then return end
-    local doc = DB.LoadOrCreate(cid)
-    if not doc.messages or not doc.messages.groupIds then return end
-    local out = {}
-    for _, g in ipairs(doc.messages.groupIds) do
-        if g ~= gid then out[#out + 1] = g end
-    end
-    doc.messages.groupIds = out
-    DB.SaveNow(cid, doc)
-end
-
-local function indexOfId(items, id)
-    if not id then return 0 end
-    for i, m in ipairs(items) do
-        if m.id == id then return i end
-    end
-    return 0
 end
 
 local function resolvePerson(viewerCid, number, snapshotName)
@@ -135,13 +180,26 @@ local function broadcast(group, item)
 end
 
 local function appendItem(group, from, mtype, body, meta)
-    local item = {
-        id = genId(), from = from, type = mtype, body = body, meta = meta, ts = os.time(),
-    }
+    Sql.Wait()
+    local ts = os.time()
+    local id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_group_messages` (`gid`, `from_number`, `type`, `body`, `meta`, `ts`) VALUES (?, ?, ?, ?, ?, ?)',
+        { group.gid, from ~= '' and from or nil, mtype, body, Sql.Encode(meta), ts }
+    )
+    if not id then return nil end
+
+    Sql.Execute(
+        'DELETE FROM `oph3z_phone_group_messages` WHERE `gid` = ? AND `id` NOT IN ' ..
+        '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_group_messages` WHERE `gid` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
+        { group.gid, group.gid, MAX_ITEMS }
+    )
+
+    local item = { id = id, from = from, type = mtype, body = body, meta = meta, ts = ts }
     group.items[#group.items + 1] = item
-    if #group.items > MAX_ITEMS then table.remove(group.items, 1) end
-    if from ~= '' then group.reads[from] = item.id end
-    saveGroup(group)
+    if from ~= '' then
+        group.reads[from] = id
+        setRead(group.gid, from, id)
+    end
     broadcast(group, item)
     return item
 end
@@ -150,7 +208,7 @@ local function pushSystem(group, text)
     return appendItem(group, '', 'system', text, nil)
 end
 
-local groupShares = {} -- [sid] = { gid, senderNumber, senderSrc, id, lastX, lastY, lastLabel }
+local groupShares = {}
 
 local function applyGroupLive(items)
     for _, m in ipairs(items) do
@@ -202,50 +260,46 @@ end
 Groups = Groups or {}
 
 function Groups.ListForThreads(cid)
-    local doc = DB.LoadOrCreate(cid)
-    local ids = doc.messages and doc.messages.groupIds
-    if not ids or #ids == 0 then return {} end
-
     local myNumber = selfNumber(cid)
+    if myNumber == '' then return {} end
+
+    Sql.Wait()
+    local summaries = Sql.Query(
+        'SELECT g.`gid`, g.`name`, g.`photo`, g.`created_at`, ' ..
+        '(SELECT COUNT(*) FROM `oph3z_phone_group_members` c WHERE c.`gid` = g.`gid`) AS `member_count`, ' ..
+        'l.`from_number` AS `last_from`, l.`type` AS `last_type`, l.`body` AS `last_body`, l.`ts` AS `last_ts`, ' ..
+        '(SELECT COUNT(*) FROM `oph3z_phone_group_messages` u WHERE u.`gid` = g.`gid` ' ..
+        'AND u.`type` <> \'system\' AND u.`from_number` IS NOT NULL AND u.`from_number` <> ? ' ..
+        'AND u.`id` > COALESCE(r.`last_id`, 0)) AS `unread` ' ..
+        'FROM `oph3z_phone_groups` g ' ..
+        'INNER JOIN `oph3z_phone_group_members` m ON m.`gid` = g.`gid` AND m.`number` = ? ' ..
+        'LEFT JOIN `oph3z_phone_group_reads` r ON r.`gid` = g.`gid` AND r.`number` = ? ' ..
+        'LEFT JOIN `oph3z_phone_group_messages` l ON l.`id` = ' ..
+        '(SELECT MAX(x.`id`) FROM `oph3z_phone_group_messages` x WHERE x.`gid` = g.`gid`)',
+        { myNumber, myNumber, myNumber }
+    )
+
     local rows = {}
-    local stale = {}
-
-    for _, gid in ipairs(ids) do
-        local group = loadGroup(gid)
-        if not group or not isMember(group, myNumber) then
-            stale[#stale + 1] = gid
-        else
-            local last = group.items[#group.items]
-            local lastSender
-            if last and last.type ~= 'system' and last.from ~= '' and last.from ~= myNumber then
-                lastSender = select(1, resolvePerson(cid, last.from, nil))
-            end
-
-            local fromIdx = indexOfId(group.items, group.reads[myNumber])
-            local unread = 0
-            for i = fromIdx + 1, #group.items do
-                local it = group.items[i]
-                if it.from ~= myNumber and it.type ~= 'system' then unread = unread + 1 end
-            end
-
-            rows[#rows + 1] = {
-                isGroup = true,
-                gid = group.gid,
-                name = group.name,
-                photo = group.photo,
-                members = #group.members,
-                lastType = last and last.type or 'text',
-                lastBody = last and last.body or '',
-                lastDir = (last and last.from == myNumber) and 'out' or 'in',
-                lastSender = lastSender,
-                lastTs = last and last.ts or group.createdAt or 0,
-                unread = unread,
-            }
+    for _, s in ipairs(summaries) do
+        local lastFrom = s.last_from or ''
+        local lastSender
+        if s.last_type and s.last_type ~= 'system' and lastFrom ~= '' and lastFrom ~= myNumber then
+            lastSender = select(1, resolvePerson(cid, lastFrom, nil))
         end
-    end
 
-    if #stale > 0 then
-        for _, gid in ipairs(stale) do removeGidFromPlayer(myNumber, gid) end
+        rows[#rows + 1] = {
+            isGroup = true,
+            gid = s.gid,
+            name = s.name,
+            photo = s.photo,
+            members = tonumber(s.member_count) or 0,
+            lastType = s.last_type or 'text',
+            lastBody = s.last_body or '',
+            lastDir = (lastFrom == myNumber) and 'out' or 'in',
+            lastSender = lastSender,
+            lastTs = s.last_ts or s.created_at or 0,
+            unread = tonumber(s.unread) or 0,
+        }
     end
     return rows
 end
@@ -255,41 +309,43 @@ RegisterCallback('oph3z-phone:server:groups:create', function(src, input)
     if not cid or type(input) ~= 'table' then return nil end
 
     local myNumber = selfNumber(cid)
+    if myNumber == '' then return nil end
+
     local name = tostring(input.name or ''):gsub('^%s+', ''):gsub('%s+$', '')
     if name == '' then name = 'New Group' end
+    name = name:sub(1, 64)
 
     local seen = { [myNumber] = true }
-    local members = { { number = myNumber, name = nil, joinedAt = os.time() } }
+    local numbers = { myNumber }
     if type(input.members) == 'table' then
         for _, raw in ipairs(input.members) do
             local d = DB.Digits(raw)
             if d ~= '' and not seen[d] then
                 seen[d] = true
-                members[#members + 1] = { number = d, name = nil, joinedAt = os.time() }
+                numbers[#numbers + 1] = d
             end
         end
     end
-    if #members < 2 then return nil end
+    if #numbers < 2 then return nil end
 
-    local group = {
-        gid = 'g' .. genId(),
-        name = name,
-        photo = type(input.photo) == 'string' and input.photo ~= '' and input.photo or nil,
-        owner = myNumber,
-        createdAt = os.time(),
-        members = members,
-        items = {},
-        reads = {},
-    }
-    saveGroup(group)
+    Sql.Wait()
+    local gid = 'g' .. genId()
+    local photo = type(input.photo) == 'string' and input.photo ~= '' and input.photo or nil
 
-    for _, m in ipairs(members) do addGidToPlayer(m.number, group.gid) end
+    Sql.Execute(
+        'INSERT INTO `oph3z_phone_groups` (`gid`, `name`, `photo`, `owner`, `created_at`) VALUES (?, ?, ?, ?, ?)',
+        { gid, name, photo, myNumber, os.time() }
+    )
+    for _, number in ipairs(numbers) do addMemberRow(gid, number) end
+
+    local group = loadGroup(gid)
+    if not group then return nil end
 
     pushSystem(group, 'Group created')
-    for _, m in ipairs(members) do
-        if m.number ~= myNumber then
-            local _, mcid = onlineSrc(m.number)
-            mcid = mcid or DB.GetCitizenIdByNumber(m.number)
+    for _, number in ipairs(numbers) do
+        if number ~= myNumber then
+            local _, mcid = onlineSrc(number)
+            mcid = mcid or DB.GetCitizenIdByNumber(number)
             if mcid and Notif then
                 Notif.Push(mcid, {
                     app = 'message',
@@ -304,6 +360,23 @@ RegisterCallback('oph3z-phone:server:groups:create', function(src, input)
     return { gid = group.gid }
 end)
 
+local function markGroupRead(group, myNumber)
+    local last = group.items[#group.items]
+    if not last or group.reads[myNumber] == last.id then return end
+
+    group.reads[myNumber] = last.id
+    setRead(group.gid, myNumber, last.id)
+    for _, m in ipairs(group.members) do
+        if m.number ~= myNumber then
+            local s = onlineSrc(m.number)
+            if s then
+                TriggerClientEvent('oph3z-phone:client:groups:read', s,
+                    { gid = group.gid, number = myNumber, lastReadId = last.id })
+            end
+        end
+    end
+end
+
 RegisterCallback('oph3z-phone:server:groups:open', function(src, input)
     local cid = DB.GetCitizenId(src)
     local gid = input and input.gid
@@ -314,20 +387,7 @@ RegisterCallback('oph3z-phone:server:groups:open', function(src, input)
     local myNumber = selfNumber(cid)
     if not isMember(group, myNumber) then return nil end
 
-    local last = group.items[#group.items]
-    if last and group.reads[myNumber] ~= last.id then
-        group.reads[myNumber] = last.id
-        saveGroup(group)
-        for _, m in ipairs(group.members) do
-            if m.number ~= myNumber then
-                local s = onlineSrc(m.number)
-                if s then
-                    TriggerClientEvent('oph3z-phone:client:groups:read', s,
-                        { gid = gid, number = myNumber, lastReadId = last.id })
-                end
-            end
-        end
-    end
+    markGroupRead(group, myNumber)
 
     return {
         gid = group.gid,
@@ -353,6 +413,8 @@ RegisterCallback('oph3z-phone:server:groups:send', function(src, input)
     local mtype = tostring(input.type or 'text')
     local meta = type(input.meta) == 'table' and input.meta or nil
     local item = appendItem(group, myNumber, mtype, tostring(input.body or ''), meta)
+    if not item then return nil end
+
     return {
         id = item.id, from = myNumber, mine = true, type = item.type,
         body = item.body, meta = item.meta, ts = item.ts,
@@ -365,21 +427,7 @@ RegisterCallback('oph3z-phone:server:groups:read', function(src, input)
     if not cid or not gid then return false end
     local group = loadGroup(gid)
     if not group then return false end
-    local myNumber = selfNumber(cid)
-    local last = group.items[#group.items]
-    if last and group.reads[myNumber] ~= last.id then
-        group.reads[myNumber] = last.id
-        saveGroup(group)
-        for _, m in ipairs(group.members) do
-            if m.number ~= myNumber then
-                local s = onlineSrc(m.number)
-                if s then
-                    TriggerClientEvent('oph3z-phone:client:groups:read', s,
-                        { gid = gid, number = myNumber, lastReadId = last.id })
-                end
-            end
-        end
-    end
+    markGroupRead(group, selfNumber(cid))
     return true
 end)
 
@@ -396,14 +444,23 @@ RegisterCallback('oph3z-phone:server:groups:react', function(src, input)
         if m.id == input.id then target = m; break end
     end
     if not target then return false end
+
     target.reactions = target.reactions or {}
     local emoji = input.emoji
     if not emoji or emoji == '' or target.reactions[myNumber] == emoji then
         target.reactions[myNumber] = nil
+        Sql.Execute(
+            'DELETE FROM `oph3z_phone_group_reactions` WHERE `msg_id` = ? AND `number` = ?',
+            { target.id, myNumber }
+        )
     else
-        target.reactions[myNumber] = emoji
+        target.reactions[myNumber] = tostring(emoji):sub(1, 32)
+        Sql.Execute(
+            'INSERT INTO `oph3z_phone_group_reactions` (`msg_id`, `number`, `emoji`) VALUES (?, ?, ?) ' ..
+            'ON DUPLICATE KEY UPDATE `emoji` = VALUES(`emoji`)',
+            { target.id, myNumber, target.reactions[myNumber] }
+        )
     end
-    saveGroup(group)
 
     for _, m in ipairs(group.members) do
         local s = onlineSrc(m.number)
@@ -433,8 +490,8 @@ RegisterCallback('oph3z-phone:server:groups:manage', function(src, input)
         for _, raw in ipairs(input.members) do
             local d = DB.Digits(raw)
             if d ~= '' and not isMember(group, d) then
-                group.members[#group.members + 1] = { number = d, name = nil, joinedAt = os.time() }
-                addGidToPlayer(d, group.gid)
+                addMemberRow(group.gid, d)
+                group.members[#group.members + 1] = { number = d, joinedAt = os.time() }
                 local _, mcid = onlineSrc(d)
                 mcid = mcid or DB.GetCitizenIdByNumber(d)
                 if mcid and Notif then
@@ -446,65 +503,67 @@ RegisterCallback('oph3z-phone:server:groups:manage', function(src, input)
                 end
             end
         end
-        saveGroup(group)
         pushSystem(group, myName .. ' added new members')
 
     elseif action == 'remove' and input.number then
         local d = DB.Digits(input.number)
         if group.owner ~= myNumber then return { ok = false, reason = 'owner' } end
         if d == group.owner then return { ok = false, reason = 'owner' } end
-        local removedName = select(1, resolvePerson(cid, d, memberEntry(group, d) and memberEntry(group, d).name))
+        local entry = memberEntry(group, d)
+        local removedName = select(1, resolvePerson(cid, d, entry and entry.name))
+
+        removeMemberRow(group.gid, d)
         local out = {}
         for _, m in ipairs(group.members) do
             if m.number ~= d then out[#out + 1] = m end
         end
         group.members = out
-        saveGroup(group)
-        removeGidFromPlayer(d, group.gid)
+
         pushSystem(group, removedName .. ' was removed')
         local s = onlineSrc(d)
         if s then TriggerClientEvent('oph3z-phone:client:groups:removed', s, { gid = group.gid }) end
 
     elseif action == 'leave' then
+        removeMemberRow(group.gid, myNumber)
         local out = {}
         for _, m in ipairs(group.members) do
             if m.number ~= myNumber then out[#out + 1] = m end
         end
-
         group.members = out
-        removeGidFromPlayer(myNumber, group.gid)
+
         if #group.members == 0 then
-            deleteGroupFile(group.gid)
+            deleteGroup(group.gid)
             return { ok = true, left = true }
         end
 
-        if group.owner == myNumber then group.owner = group.members[1].number end
-        saveGroup(group)
+        if group.owner == myNumber then
+            group.owner = group.members[1].number
+            saveGroupRow(group)
+        end
         pushSystem(group, myName .. ' left the group')
         return { ok = true, left = true }
 
     elseif action == 'rename' then
         local name = tostring(input.name or ''):gsub('^%s+', ''):gsub('%s+$', '')
         if name == '' then return { ok = false, reason = 'name' } end
-        group.name = name
-        saveGroup(group)
-        pushSystem(group, myName .. ' named the group "' .. name .. '"')
+        group.name = name:sub(1, 64)
+        saveGroupRow(group)
+        pushSystem(group, myName .. ' named the group "' .. group.name .. '"')
 
     elseif action == 'setphoto' then
         group.photo = type(input.photo) == 'string' and input.photo ~= '' and input.photo or nil
-        saveGroup(group)
+        saveGroupRow(group)
         pushSystem(group, myName .. ' changed the group photo')
 
     elseif action == 'delete' then
         if group.owner ~= myNumber then return { ok = false, reason = 'owner' } end
         for _, m in ipairs(group.members) do
-            removeGidFromPlayer(m.number, group.gid)
             if m.number ~= myNumber then
                 local s = onlineSrc(m.number)
                 if s then TriggerClientEvent('oph3z-phone:client:groups:removed', s, { gid = group.gid }) end
             end
         end
-        deleteGroupFile(group.gid)
+        deleteGroup(group.gid)
         return { ok = true, deleted = true }
 
     else
@@ -529,27 +588,26 @@ local function pushGroupLoc(group, data)
     end
 end
 
-local function findGroupItem(group, id)
-    for _, m in ipairs(group.items) do
-        if m.id == id then return m end
-    end
-    return nil
-end
-
 local function endGroupShare(sid, reason)
     local sh = groupShares[sid]
     if not sh then return end
     groupShares[sid] = nil
+
     local group = loadGroup(sh.gid)
     if not group then return end
-    local item = findGroupItem(group, sh.id)
-    if item then
-        item.meta = item.meta or {}
-        item.meta.x, item.meta.y, item.meta.label = sh.lastX, sh.lastY, sh.lastLabel
-        item.meta.live = false
-        item.meta.endReason = reason or 'expired'
-        saveGroup(group)
+
+    for _, item in ipairs(group.items) do
+        if item.id == sh.id then
+            item.meta = item.meta or {}
+            item.meta.x, item.meta.y, item.meta.label = sh.lastX, sh.lastY, sh.lastLabel
+            item.meta.live = false
+            item.meta.endReason = reason or 'expired'
+            Sql.Execute('UPDATE `oph3z_phone_group_messages` SET `meta` = ? WHERE `id` = ?',
+                { json.encode(item.meta), item.id })
+            break
+        end
     end
+
     pushGroupLoc(group, {
         gid = sh.gid, id = sh.id, x = sh.lastX, y = sh.lastY,
         label = sh.lastLabel, live = false, endReason = reason or 'expired',
@@ -574,6 +632,7 @@ RegisterCallback('oph3z-phone:server:groups:location', function(src, input)
 
     if live then meta.sid = 'g' .. genId() end
     local item = appendItem(group, myNumber, 'location', label, meta)
+    if not item then return false end
 
     if live then
         groupShares[meta.sid] = {

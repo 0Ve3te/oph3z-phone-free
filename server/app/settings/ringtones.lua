@@ -1,10 +1,3 @@
-local function ensureRingtones(doc)
-    doc.ringtones = doc.ringtones or {}
-    doc.ringtones.items  = doc.ringtones.items or {} -- custom: { {id,name,url}, ... }
-    doc.ringtones.nextId = doc.ringtones.nextId or 1
-    return doc
-end
-
 local function clean(value, maxLen)
     if type(value) ~= 'string' then return '' end
     value = value:gsub('^%s+', ''):gsub('%s+$', '')
@@ -28,9 +21,9 @@ local function builtinRingtones()
 end
 
 Ringtones = Ringtones or {}
+
 function Ringtones.UrlFor(citizenid)
-    local doc = citizenid and DB.Load(citizenid) or nil
-    local picked = doc and doc.settings and doc.settings.ringtone
+    local picked = citizenid and DB.Settings(citizenid).ringtone
     if type(picked) == 'string' and picked ~= '' then return picked end
     return Config.RingtoneUrl
 end
@@ -39,14 +32,15 @@ RegisterCallback('oph3z-phone:server:ringtones:get', function(src)
     local cid = DB.GetCitizenId(src)
     if not cid then return { ringtones = {}, selected = '' } end
 
-    local doc = ensureRingtones(DB.LoadOrCreate(cid))
+    Sql.Wait()
     local list = builtinRingtones()
-    for _, c in ipairs(doc.ringtones.items) do
-        list[#list + 1] = { id = c.id, name = c.name, url = c.url, builtin = false }
+    for _, row in ipairs(Sql.Query('SELECT `id`, `name`, `url` FROM `oph3z_phone_ringtones` WHERE `citizenid` = ? ORDER BY `id` ASC', { cid })) do
+        list[#list + 1] = { id = row.id, name = row.name, url = row.url, builtin = false }
     end
+
     return {
         ringtones = list,
-        selected  = (doc.settings and doc.settings.ringtone) or '',
+        selected  = DB.Settings(cid).ringtone or '',
     }
 end)
 
@@ -58,29 +52,28 @@ RegisterCallback('oph3z-phone:server:ringtones:add', function(src, input)
     local url  = clean(input.url, 512)
     if name == '' or url == '' then return nil end
 
-    local doc = ensureRingtones(DB.LoadOrCreate(cid))
-    local item = { id = 'c' .. doc.ringtones.nextId, name = name, url = url }
-    doc.ringtones.nextId = doc.ringtones.nextId + 1
-    doc.ringtones.items[#doc.ringtones.items + 1] = item
-    DB.Save(cid, doc)
-    return item
+    Sql.Wait()
+    local id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_ringtones` (`citizenid`, `name`, `url`) VALUES (?, ?, ?)',
+        { cid, name, url }
+    )
+    if not id then return nil end
+    return { id = id, name = name, url = url }
 end)
 
 RegisterCallback('oph3z-phone:server:ringtones:delete', function(src, id)
     local cid = DB.GetCitizenId(src)
-    if not cid or type(id) ~= 'string' then return false end
+    if not cid or not tonumber(id) then return false end
 
-    local doc = ensureRingtones(DB.LoadOrCreate(cid))
-    local removedUrl
-    for i = #doc.ringtones.items, 1, -1 do
-        if doc.ringtones.items[i].id == id then
-            removedUrl = doc.ringtones.items[i].url
-            table.remove(doc.ringtones.items, i)
-        end
+    Sql.Wait()
+    local removedUrl = Sql.Scalar(
+        'SELECT `url` FROM `oph3z_phone_ringtones` WHERE `id` = ? AND `citizenid` = ?',
+        { tonumber(id), cid }
+    )
+    Sql.Execute('DELETE FROM `oph3z_phone_ringtones` WHERE `id` = ? AND `citizenid` = ?', { tonumber(id), cid })
+
+    if removedUrl and DB.Settings(cid).ringtone == removedUrl then
+        DB.ClearSetting(cid, 'ringtone')
     end
-    if removedUrl and doc.settings and doc.settings.ringtone == removedUrl then
-        doc.settings.ringtone = nil
-    end
-    DB.Save(cid, doc)
     return true
 end)

@@ -10,17 +10,21 @@ end
 local function currentAccountId(src)
     local cid = cidOf(src)
     if not cid then return nil end
-    local doc = DB.LoadOrCreate(cid)
-    return doc.x and doc.x.accountId or nil
+
+    Sql.Wait()
+    return tonumber(Sql.Scalar('SELECT `account_id` FROM `oph3z_phone_twexa_link` WHERE `citizenid` = ?', { cid }))
 end
 
 local function bindSession(src, acc)
     local cid = cidOf(src)
     if not cid or not acc then return end
-    local doc = DB.LoadOrCreate(cid)
-    doc.x = doc.x or {}
-    doc.x.accountId = acc.id
-    DB.Save(cid, doc)
+
+    Sql.Wait()
+    Sql.Execute(
+        'INSERT INTO `oph3z_phone_twexa_link` (`citizenid`, `account_id`) VALUES (?, ?) ' ..
+        'ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`)',
+        { cid, acc.id }
+    )
 
     online[tostring(acc.id)] = src
     srcAcc[src] = tostring(acc.id)
@@ -32,8 +36,8 @@ end
 local function unbindSession(src)
     local cid = cidOf(src)
     if cid then
-        local doc = DB.LoadOrCreate(cid)
-        if doc.x then doc.x.accountId = nil; DB.Save(cid, doc) end
+        Sql.Wait()
+        Sql.Execute('DELETE FROM `oph3z_phone_twexa_link` WHERE `citizenid` = ?', { cid })
     end
     local accId = srcAcc[src]
     if accId then online[accId] = nil end
@@ -127,8 +131,8 @@ local function myMailAddress(src)
     local cid = cidOf(src)
     if not cid then return nil end
     local firstname, lastname = GetCharName(src)
-    local doc = DB.EnsureMail(cid, DB.LoadOrCreate(cid), firstname, lastname)
-    return doc.mail and doc.mail.address or nil
+    local player = DB.Player(cid, firstname, lastname)
+    return player and player.mail or nil
 end
 
 RegisterCallback('oph3z-phone:server:x:session', function(src)
@@ -288,25 +292,43 @@ RegisterCommand(Config.XVerifyCommand or 'xverify', function(src, args)
     if liveSrc then TriggerClientEvent('oph3z-phone:client:x:live', liveSrc, { kind = 'badge' }) end
 end, false)
 
+local FEED_LIMIT = 80
+
 local function buildFeed(viewerId, filter)
-    local entries = {}
+    local top, count = {}, 0
+
+    local function consider(post, ts, repostBy)
+        ts = ts or 0
+        if count >= FEED_LIMIT and ts <= (top[count].ts or 0) then return end
+
+        local e = { post = post, ts = ts, repostBy = repostBy }
+        if filter and not filter(e) then return end
+
+        local i = count
+        while i >= 1 and (top[i].ts or 0) < ts do i = i - 1 end
+        table.insert(top, i + 1, e)
+
+        if count < FEED_LIMIT then
+            count = count + 1
+        else
+            table.remove(top)
+        end
+    end
+
     for _, p in pairs(X.AllPosts()) do
         if not p.parentId then
-            local base = { post = p, ts = p.createdAt }
-            if not filter or filter(base) then entries[#entries + 1] = base end
+            consider(p, p.createdAt, nil)
             if p.reposts then
                 for accId, ts in pairs(p.reposts) do
-                    local e = { post = p, ts = ts, repostBy = accId }
-                    if not filter or filter(e) then entries[#entries + 1] = e end
+                    consider(p, ts, accId)
                 end
             end
         end
     end
-    table.sort(entries, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
 
     local out = {}
-    for i = 1, math.min(#entries, 80) do
-        local e = entries[i]
+    for i = 1, count do
+        local e = top[i]
         local sp = serializePost(e.post, viewerId)
         if sp then
             if e.repostBy then sp.repostBy = X.Summary(X.GetAccount(e.repostBy)) end
@@ -387,10 +409,8 @@ RegisterCallback('oph3z-phone:server:x:like', function(src, data)
     if not p then return { ok = false } end
     p.likes = p.likes or {}
     local v = tostring(viewerId)
-    local liked
-    if p.likes[v] then p.likes[v] = nil; liked = false
-    else p.likes[v] = true; liked = true end
-    X.SavePost(p)
+    local liked = not p.likes[v]
+    X.SetLike(p, viewerId, liked)
 
     if liked and tostring(p.author) ~= v then
         local acc = X.GetAccount(viewerId)
@@ -409,10 +429,8 @@ RegisterCallback('oph3z-phone:server:x:repost', function(src, data)
     if not p then return { ok = false } end
     p.reposts = p.reposts or {}
     local v = tostring(viewerId)
-    local reposted
-    if p.reposts[v] then p.reposts[v] = nil; reposted = false
-    else p.reposts[v] = os.time(); reposted = true end
-    X.SavePost(p)
+    local reposted = not p.reposts[v]
+    X.SetRepost(p, viewerId, reposted)
 
     if reposted and tostring(p.author) ~= v then
         local acc = X.GetAccount(viewerId)
@@ -656,9 +674,17 @@ RegisterCallback('oph3z-phone:server:x:search', function(src, data)
     return { ok = true, accounts = accountsOut }
 end)
 
+local topicsCache, topicsCachedAt = nil, 0
+local TOPICS_TTL = 60
+
 RegisterCallback('oph3z-phone:server:x:topics', function(src)
     local viewerId = currentAccountId(src)
     if not viewerId then return { ok = false } end
+
+    if topicsCache and (os.time() - topicsCachedAt) < TOPICS_TTL then
+        return { ok = true, topics = topicsCache }
+    end
+
     local counts, display = {}, {}
     for _, p in pairs(X.AllPosts()) do
         if type(p.text) == 'string' then
@@ -678,6 +704,8 @@ RegisterCallback('oph3z-phone:server:x:topics', function(src)
     table.sort(list, function(a, b) return a.count > b.count end)
     local out = {}
     for i = 1, math.min(#list, 20) do out[i] = list[i] end
+
+    topicsCache, topicsCachedAt = out, os.time()
     return { ok = true, topics = out }
 end)
 

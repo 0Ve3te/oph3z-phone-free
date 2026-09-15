@@ -16,29 +16,51 @@ end
 local function identityOf(src)
     local cid = cidOf(src)
     if not cid then return nil end
-    local doc = DB.EnsurePhone(cid, DB.LoadOrCreate(cid))
+    local player = DB.Player(cid)
+    if not player then return nil end
     return {
         cid    = cid,
-        name   = doc.profile and doc.profile.name or 'Unknown',
-        avatar = doc.profile and doc.profile.avatar or nil,
-        number = doc.phone and doc.phone.number or nil,
-    }, doc
+        name   = player.name or 'Unknown',
+        avatar = player.avatar,
+        number = player.number,
+    }, player
 end
 
 local function isReceiving(src)
     local cid = cidOf(src)
     if not cid then return false end
-    local doc = DB.LoadOrCreate(cid)
-    if not (doc.settings and doc.settings.sharedrop == true) then return false end
+    if DB.Settings(cid).sharedrop ~= true then return false end
     if AirdropCfg.RequirePhone and not phoneOpen[src] then return false end
     return true
 end
 
-local function ensureAirdrops(doc)
-    doc.airdrops = doc.airdrops or {}
-    doc.airdrops.pending = doc.airdrops.pending or {}
-    doc.airdrops.nextId  = doc.airdrops.nextId or 1
-    return doc
+local function pendingList(cid)
+    Sql.Wait()
+    local out = {}
+    for _, row in ipairs(Sql.Query(
+        'SELECT `id`, `payload` FROM `oph3z_phone_airdrops` WHERE `citizenid` = ? ORDER BY `id` ASC',
+        { cid }
+    )) do
+        local transfer = Sql.Decode(row.payload, nil)
+        if transfer then
+            transfer.id = row.id
+            out[#out + 1] = transfer
+        end
+    end
+    return out
+end
+
+local function takePending(cid, id)
+    Sql.Wait()
+    local raw = Sql.Scalar(
+        'SELECT `payload` FROM `oph3z_phone_airdrops` WHERE `citizenid` = ? AND `id` = ?',
+        { cid, id }
+    )
+    if not raw then return nil end
+    Sql.Execute('DELETE FROM `oph3z_phone_airdrops` WHERE `citizenid` = ? AND `id` = ?', { cid, id })
+    local transfer = Sql.Decode(raw, nil)
+    if transfer then transfer.id = id end
+    return transfer
 end
 
 local function cleanContact(c)
@@ -141,58 +163,39 @@ RegisterCallback('oph3z-phone:server:airdrop:send', function(source, data)
 
     local tcid = cidOf(target)
     if not tcid then return { ok = false, reason = 'bad' } end
-    local tdoc = ensureAirdrops(DB.EnsurePhone(tcid, DB.LoadOrCreate(tcid)))
-    transfer.id      = tdoc.airdrops.nextId
+
     transfer.from    = { name = from.name, avatar = from.avatar, number = from.number }
     transfer.fromSrc = source
-    tdoc.airdrops.nextId = tdoc.airdrops.nextId + 1
-    tdoc.airdrops.pending[#tdoc.airdrops.pending + 1] = transfer
-    DB.Save(tcid, tdoc)
+
+    Sql.Wait()
+    transfer.id = Sql.Insert(
+        'INSERT INTO `oph3z_phone_airdrops` (`citizenid`, `payload`, `ts`) VALUES (?, ?, ?)',
+        { tcid, json.encode(transfer), os.time() }
+    )
+    if not transfer.id then return { ok = false, reason = 'bad' } end
 
     TriggerClientEvent('oph3z-phone:client:airdrop:incoming', target, transfer)
 
     return { ok = true, id = transfer.id }
 end)
 
-local function takePending(doc, id)
-    local list = doc.airdrops and doc.airdrops.pending
-    if not list then return nil end
-    for i = #list, 1, -1 do
-        if list[i].id == id then
-            local t = list[i]
-            table.remove(list, i)
-            return t
-        end
-    end
-    return nil
-end
-
 RegisterCallback('oph3z-phone:server:airdrop:accept', function(source, id)
     local cid = cidOf(source)
     if not cid then return { ok = false } end
-    local doc = ensureAirdrops(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)))
-    local t = takePending(doc, id)
+    local t = takePending(cid, id)
     if not t then return { ok = false, reason = 'gone' } end
 
     local result = { ok = true, kind = t.kind }
 
     if t.kind == 'contact' and t.contact then
-        local digits = DB.Digits(t.contact.number)
-        local exists = false
-        for _, c in ipairs(doc.phone.contacts) do
-            if DB.Digits(c.number) == digits then exists = true break end
-        end
-        if not exists then
-            local contact = {
-                id = doc.phone.nextContactId, name = t.contact.name,
-                number = t.contact.number, notes = nil, img = t.contact.img, favorite = false,
-            }
-            doc.phone.nextContactId = doc.phone.nextContactId + 1
-            doc.phone.contacts[#doc.phone.contacts + 1] = contact
+        if not DB.ResolveContact(cid, DB.Digits(t.contact.number)) then
+            DB.AddContact(cid, {
+                name = t.contact.name, number = t.contact.number,
+                notes = nil, img = t.contact.img,
+            })
         end
         result.name = t.contact.name
     elseif t.kind == 'photos' and t.photos then
-        DB.Save(cid, doc)
         local n = 0
 
         for _, p in ipairs(t.photos) do
@@ -210,8 +213,6 @@ RegisterCallback('oph3z-phone:server:airdrop:accept', function(source, id)
         result.xprofile = t.xprofile
     end
 
-    DB.Save(cid, doc)
-
     if t.fromSrc then
         TriggerClientEvent('oph3z-phone:client:airdrop:status', t.fromSrc, { ok = true, accepted = true })
     end
@@ -221,10 +222,8 @@ end)
 RegisterCallback('oph3z-phone:server:airdrop:decline', function(source, id)
     local cid = cidOf(source)
     if not cid then return false end
-    local doc = ensureAirdrops(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)))
-    local t = takePending(doc, id)
+    local t = takePending(cid, id)
     if not t then return false end
-    DB.Save(cid, doc)
     if t.fromSrc then
         TriggerClientEvent('oph3z-phone:client:airdrop:status', t.fromSrc, { ok = true, accepted = false })
     end
@@ -234,6 +233,5 @@ end)
 RegisterCallback('oph3z-phone:server:airdrop:pending', function(source)
     local cid = cidOf(source)
     if not cid then return {} end
-    local doc = ensureAirdrops(DB.EnsurePhone(cid, DB.LoadOrCreate(cid)))
-    return doc.airdrops.pending
+    return pendingList(cid)
 end)

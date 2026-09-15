@@ -8,17 +8,16 @@ local function sellerCard(src)
     local cid = GetIdentifier(src)
     if not cid then return nil end
     local firstname, lastname = GetCharName(src)
-    local ci  = { firstname = firstname, lastname = lastname }
-    local doc = DB.LoadOrCreate(cid)
-    doc = DB.EnsurePhone(cid, doc)
-    local name = trim(('%s %s'):format(ci.firstname or '', ci.lastname or ''))
-    if name == '' then name = (doc.profile and doc.profile.name) or 'Unknown' end
+    local player = DB.Player(cid, firstname, lastname)
+    if not player then return nil end
+    local name = trim(('%s %s'):format(firstname or '', lastname or ''))
+    if name == '' then name = player.name or 'Unknown' end
     return {
         cid       = cid,
         name      = name,
-        avatar    = doc.profile and doc.profile.avatar or nil,
-        number    = doc.phone and doc.phone.number or nil,
-        numberRaw = doc.phone and DB.Digits(doc.phone.numberRaw) or nil,
+        avatar    = player.avatar,
+        number    = player.number,
+        numberRaw = DB.Digits(player.numberRaw),
     }
 end
 

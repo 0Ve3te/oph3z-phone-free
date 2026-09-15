@@ -7,44 +7,32 @@ RegisterCallback('oph3z-phone:server:getData', function(source)
     if not citizenid then return nil end
 
     local firstname, lastname = GetCharName(source)
-    local ci = { firstname = firstname, lastname = lastname }
     local charName = (('%s %s'):format(firstname or '', lastname or '')):gsub('^%s+', ''):gsub('%s+$', '')
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-
-    DB.EnsureMail(citizenid, doc, ci.firstname, ci.lastname)
-    DB.EnsureProfile(citizenid, doc, charName)
+    local player = DB.Player(citizenid, firstname, lastname, charName)
+    if not player then return nil end
 
     return {
         citizenid = citizenid,
-        name      = doc.profile.name,
-        email     = doc.mail.address,
-        avatar    = doc.profile.avatar,
-        settings  = doc.settings,
-        number    = doc.phone.number,
-        numberRaw = DB.Digits(doc.phone.numberRaw),
-        home      = doc.home,
+        name      = player.name,
+        email     = player.mail,
+        avatar    = player.avatar,
+        settings  = player.settings,
+        number    = player.number,
+        numberRaw = DB.Digits(player.numberRaw),
+        home      = player.home,
     }
 end)
 
 RegisterCallback('oph3z-phone:server:home:save', function(source, layout)
     local citizenid = getCitizenId(source)
     if not citizenid or type(layout) ~= 'table' then return false end
-    local doc = DB.LoadOrCreate(citizenid)
-    doc.home = layout
-    return DB.Save(citizenid, doc)
+    return DB.SetHome(citizenid, layout)
 end)
 
 RegisterCallback('oph3z-phone:server:saveSettings', function(source, patch)
     local citizenid = getCitizenId(source)
     if not citizenid or type(patch) ~= 'table' then return false end
-
-    local doc = DB.LoadOrCreate(citizenid)
-    doc.settings = doc.settings or {}
-    for key, value in pairs(patch) do
-        doc.settings[key] = value
-    end
-
-    return DB.Save(citizenid, doc)
+    return DB.SetSettings(citizenid, patch)
 end)
 
 RegisterCallback('oph3z-phone:server:media:config', function()
@@ -72,24 +60,19 @@ local function sanitizeContact(input)
     }
 end
 
-local function findContact(contacts, id)
-    for i = 1, #contacts do
-        if contacts[i].id == id then return contacts[i], i end
-    end
-    return nil
-end
-
 RegisterCallback('oph3z-phone:server:phone:getState', function(source)
     local citizenid = getCitizenId(source)
     if not citizenid then return nil end
 
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
+    local player = DB.Player(citizenid)
+    if not player then return nil end
+
     return {
-        number   = doc.phone.number,
-        contacts = doc.phone.contacts,
-        recents  = doc.phone.recents,
-        blocked  = doc.phone.blocked,
-        airplane = doc.settings and doc.settings.airplane or false,
+        number   = player.number,
+        contacts = DB.GetContacts(citizenid),
+        recents  = DB.GetRecents(citizenid),
+        blocked  = DB.GetBlocked(citizenid),
+        airplane = player.settings.airplane or false,
     }
 end)
 
@@ -108,31 +91,27 @@ end)
 RegisterCallback('oph3z-phone:server:phone:setAirplane', function(source, value)
     local citizenid = getCitizenId(source)
     if not citizenid then return false end
-    local doc = DB.LoadOrCreate(citizenid)
-    doc.settings = doc.settings or {}
-    doc.settings.airplane = value and true or false
-    DB.Save(citizenid, doc)
+    local airplane = value and true or false
+    DB.SetSettings(citizenid, { airplane = airplane })
 
-    if not doc.settings.airplane and Notif then
+    if not airplane and Notif then
         Notif.Release(citizenid)
         TriggerClientEvent('oph3z-phone:client:notifRefresh', source)
     end
 
-    return doc.settings.airplane
+    return airplane
 end)
 
 RegisterCallback('oph3z-phone:server:phone:toggleAirplane', function(source)
     local citizenid = getCitizenId(source)
     if not citizenid then return false end
-    local doc = DB.LoadOrCreate(citizenid)
-    doc.settings = doc.settings or {}
-    doc.settings.airplane = not doc.settings.airplane
-    DB.Save(citizenid, doc)
-    if not doc.settings.airplane and Notif then
+    local airplane = not DB.Settings(citizenid).airplane
+    DB.SetSettings(citizenid, { airplane = airplane })
+    if not airplane and Notif then
         Notif.Release(citizenid)
         TriggerClientEvent('oph3z-phone:client:notifRefresh', source)
     end
-    return doc.settings.airplane
+    return airplane
 end)
 
 RegisterCallback('oph3z-phone:server:phone:addContact', function(source, input)
@@ -142,95 +121,41 @@ RegisterCallback('oph3z-phone:server:phone:addContact', function(source, input)
     local data = sanitizeContact(input)
     if not data or data.name == '' or data.number == '' then return nil end
 
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-    local contact = {
-        id       = doc.phone.nextContactId,
-        name     = data.name,
-        number   = data.number,
-        notes    = data.notes,
-        img      = data.img,
-        favorite = false,
-    }
-    doc.phone.nextContactId = doc.phone.nextContactId + 1
-    doc.phone.contacts[#doc.phone.contacts + 1] = contact
-    DB.Save(citizenid, doc)
-    return contact
+    return DB.AddContact(citizenid, data)
 end)
 
 RegisterCallback('oph3z-phone:server:phone:updateContact', function(source, input)
     local citizenid = getCitizenId(source)
     if not citizenid or type(input) ~= 'table' then return false end
 
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-    local contact = findContact(doc.phone.contacts, input.id)
-    if not contact then return false end
-
     local data = sanitizeContact(input)
-    if data.name == '' or data.number == '' then return false end
-    contact.name, contact.number, contact.notes, contact.img =
-        data.name, data.number, data.notes, data.img
+    if not data or data.name == '' or data.number == '' then return false end
 
-    DB.Save(citizenid, doc)
-    return true
+    return DB.UpdateContact(citizenid, input.id, data)
 end)
 
 RegisterCallback('oph3z-phone:server:phone:deleteContact', function(source, id)
     local citizenid = getCitizenId(source)
     if not citizenid then return false end
-
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-    local _, index = findContact(doc.phone.contacts, id)
-    if not index then return false end
-
-    table.remove(doc.phone.contacts, index)
-    DB.Save(citizenid, doc)
-    return true
+    return DB.DeleteContact(citizenid, id)
 end)
 
 RegisterCallback('oph3z-phone:server:phone:deleteRecent', function(source, id)
     local citizenid = getCitizenId(source)
     if not citizenid or not id then return false end
-
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-    for i = #doc.phone.recents, 1, -1 do
-        if doc.phone.recents[i].id == id then
-            table.remove(doc.phone.recents, i)
-            DB.Save(citizenid, doc)
-            return true
-        end
-    end
-    return false
+    return DB.DeleteRecent(citizenid, id)
 end)
 
 RegisterCallback('oph3z-phone:server:phone:clearRecents', function(source, scope)
     local citizenid = getCitizenId(source)
     if not citizenid then return false end
-
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-    if scope == 'missed' then
-        for i = #doc.phone.recents, 1, -1 do
-            if doc.phone.recents[i].missed then
-                table.remove(doc.phone.recents, i)
-            end
-        end
-    else
-        doc.phone.recents = {}
-    end
-    DB.Save(citizenid, doc)
-    return true
+    return DB.ClearRecents(citizenid, scope)
 end)
 
 RegisterCallback('oph3z-phone:server:phone:setFavorite', function(source, data)
     local citizenid = getCitizenId(source)
     if not citizenid or type(data) ~= 'table' then return false end
-
-    local doc = DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid))
-    local contact = findContact(doc.phone.contacts, data.id)
-    if not contact then return false end
-
-    contact.favorite = data.favorite and true or false
-    DB.Save(citizenid, doc)
-    return true
+    return DB.SetContactFavorite(citizenid, data.id, data.favorite)
 end)
 
 local activeCalls = {}
@@ -239,10 +164,6 @@ local nextCallId  = 1
 
 local function otherParty(call, src)
     return src == call.caller and call.callee or call.caller
-end
-
-local function getPhone(citizenid)
-    return DB.EnsurePhone(citizenid, DB.LoadOrCreate(citizenid)).phone
 end
 
 local function displayFor(viewerCid, otherDigits, otherFormatted)
@@ -378,10 +299,10 @@ local function startCall(src, rawNumber, isVideo)
     if not callerCid or playerCall[src] then return end
 
     local calleeDigits = DB.Digits(rawNumber)
-    local callerDoc = DB.EnsurePhone(callerCid, DB.LoadOrCreate(callerCid))
-    local callerPhone = callerDoc.phone
+    local callerPhone = DB.Player(callerCid)
+    if not callerPhone then return end
 
-    if callerDoc.settings and callerDoc.settings.airplane then
+    if callerPhone.settings.airplane then
         TriggerClientEvent('oph3z-phone:call:failed', src, { reason = 'airplane' })
         return
     end
@@ -395,10 +316,10 @@ local function startCall(src, rawNumber, isVideo)
     local calleeSrc = calleePlayer and calleePlayer.PlayerData.source or nil
     if not calleeSrc then
         if calleeCid then
-            local calleeDocOff = DB.EnsurePhone(calleeCid, DB.LoadOrCreate(calleeCid))
-            if not DB.IsBlocked(calleeDocOff, callerPhone.numberRaw) then
+            local calleeOff = DB.Player(calleeCid)
+            if calleeOff and not DB.IsBlocked(calleeCid, callerPhone.numberRaw) then
                 local ts = os.time()
-                local callerSeesCallee = displayFor(callerCid, calleeDigits, calleeDocOff.phone.number)
+                local callerSeesCallee = displayFor(callerCid, calleeDigits, calleeOff.number)
                 local calleeSeesCaller = displayFor(calleeCid, callerPhone.numberRaw, callerPhone.number)
                 DB.LogRecent(callerCid, {
                     number = callerSeesCallee.number, name = callerSeesCallee.name, img = callerSeesCallee.img,
@@ -426,11 +347,14 @@ local function startCall(src, rawNumber, isVideo)
         return
     end
 
-    local calleeDoc = DB.EnsurePhone(calleeCid, DB.LoadOrCreate(calleeCid))
-    local calleePhone = calleeDoc.phone
+    local calleePhone = DB.Player(calleeCid)
+    if not calleePhone then
+        TriggerClientEvent('oph3z-phone:call:failed', src, { reason = 'unavailable' })
+        return
+    end
 
-    if (calleeDoc.settings and calleeDoc.settings.airplane)
-        or DB.IsBlocked(calleeDoc, callerPhone.numberRaw) then
+    if calleePhone.settings.airplane
+        or DB.IsBlocked(calleeCid, callerPhone.numberRaw) then
         TriggerClientEvent('oph3z-phone:call:failed', src, { reason = 'unavailable' })
         return
     end
