@@ -20,7 +20,7 @@ function DB.GetCitizenId(src)
 end
 
 function DB.Digits(s)
-    return (tostring(s or '')):gsub('%D', '')
+    return (tostring(s or ''):gsub('%D', ''))
 end
 
 function DB.FormatNumber(digits)
@@ -36,7 +36,7 @@ local function isValidId(citizenid)
 end
 
 local function defaultSettings()
-    return json.decode(json.encode(Config.DefaultSettings or {}))
+    return (json.decode(json.encode(Config.DefaultSettings or {})))
 end
 
 local function numberTaken(digits)
@@ -53,7 +53,7 @@ local function allocateNumber()
 end
 
 local function mailSlug(s)
-    return (tostring(s or ''):lower()):gsub('[^a-z0-9]', '')
+    return (tostring(s or ''):lower():gsub('[^a-z0-9]', ''))
 end
 
 local function allocateMail(citizenid, firstname, lastname)

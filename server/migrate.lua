@@ -17,7 +17,7 @@ local function safeKey(citizenid)
 end
 
 local function digits(value)
-    return (tostring(value or '')):gsub('%D', '')
+    return (tostring(value or ''):gsub('%D', ''))
 end
 
 local function bit(value)

@@ -102,7 +102,7 @@ end
 
 function Sql.Encode(value)
     if value == nil then return nil end
-    return json.encode(value)
+    return (json.encode(value))
 end
 
 function Sql.Decode(raw, fallback)
