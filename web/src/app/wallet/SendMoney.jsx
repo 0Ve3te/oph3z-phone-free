@@ -24,7 +24,7 @@ export default function SendMoney({ onClose, onSent }) {
     const amt = Math.floor(Number(amount) || 0);
     const canSend =
         !!recipient &&
-        /^\\d{5}$/.test(recipient.accountNumber || '') &&
+        /^\d{5}$/.test(recipient.accountNumber || '') &&
         recipient.accountNumber !== myAccountNumber &&
         amt > 0 &&
         amt <= balance &&
@@ -114,7 +114,7 @@ export default function SendMoney({ onClose, onSent }) {
                         value={amount}
                         placeholder="0"
                         onChange={(e) =>
-                            setAmount(e.target.value.replace(/[^\\d]/g, '').slice(0, 9))
+                            setAmount(e.target.value.replace(/[^\d]/g, '').slice(0, 9))
                         }
                         autoFocus
                     />
@@ -152,7 +152,7 @@ export default function SendMoney({ onClose, onSent }) {
                                     inputMode="numeric"
                                     maxLength={5}
                                     placeholder={t('wallet.accountNumberPlaceholder')}
-                                    onChange={(e) => setQuery(e.target.value.replace(/[^\\d]/g, '').slice(0, 5))}
+                                    onChange={(e) => setQuery(e.target.value.replace(/[^\d]/g, '').slice(0, 5))}
                                 />
                             </div>
                         </div>
