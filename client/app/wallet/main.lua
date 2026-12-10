@@ -1,7 +1,9 @@
 local function callBankCallback(name, data)
-    if GetResourceState('Renewed-Banking') ~= 'started' then return nil end
+    if GetResourceState('Renewed-Banking') ~= 'started' then
+        return { success = false, reason = 'bank_unavailable' }
+    end
     if type(lib) ~= 'table' or type(lib.callback) ~= 'table' or type(lib.callback.await) ~= 'function' then
-        return nil
+        return { success = false, reason = 'callback_unavailable' }
     end
 
     local ok, result = pcall(function()
@@ -9,7 +11,7 @@ local function callBankCallback(name, data)
     end)
     if not ok then
         print(('[oph3z-phone] Wallet bank callback failed (%s): %s'):format(name, tostring(result)))
-        return nil
+        return { success = false, reason = 'callback_error' }
     end
     return result
 end
@@ -60,8 +62,11 @@ RegisterNUICallback('phone:wallet:send', function(data, cb)
         comment = tostring(data.note or ''):sub(1, 80)
     })
 
-    if not result then
-        cb({ ok = false, reason = 'failed' })
+    if type(result) ~= 'table' or result.success == false or result.ok == false then
+        cb({
+            ok = false,
+            reason = type(result) == 'table' and result.reason or 'bank_rejected'
+        })
         return
     end
 
