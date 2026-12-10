@@ -35,6 +35,7 @@ Locales['pl'] = {
             ['sendToNumber'] = 'Przelew na rachunek',
             ['sendToId'] = 'Przelew na ID serwera',
             ['serverId'] = 'ID serwera',
+            ['transferCode'] = 'Twój kod do przelewów',
             ['accountNumber'] = 'Nr rachunku',
             ['accountNumberPlaceholder'] = 'Wpisz 5-cyfrowy kod rachunku',
             ['accountCodeHint'] = 'Kod rachunku składa się z 5 cyfr.',
