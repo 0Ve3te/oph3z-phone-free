@@ -1,10 +1,12 @@
+import { useT } from '../../i18n/useT';
 import { signedMoney, isCredit, txDate } from './walletUtil';
 import { ArrowUpRight, ArrowDownLeft, BillIcon } from './icons';
 
 export default function TxRow({ tx, animateIn = false, index = 0 }) {
+    const t = useT();
     const credit = isCredit(tx.kind);
     const Icon = tx.kind === 'bill' ? BillIcon : credit ? ArrowUpRight : ArrowDownLeft;
-    const subtitle = tx.note || (tx.kind === 'bill' ? 'Bill' : credit ? 'Received' : 'Sent');
+    const subtitle = tx.note || (tx.kind === 'bill' ? t('wallet.bill') : credit ? t('wallet.received') : t('wallet.sent'));
 
     return (
         <div
