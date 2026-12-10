@@ -91,7 +91,13 @@ export default function SendMoney({ onClose, onSent }) {
                       ? t('wallet.noSuchNumber')
                       : res && res.reason === 'self_transfer'
                         ? t('wallet.cantSelf')
-                        : t('wallet.sendFailed');
+                        : res && res.reason === 'access'
+                          ? t('wallet.transferAccessDenied')
+                          : res && ['bank_unavailable', 'callback_unavailable', 'callback_error'].includes(res.reason)
+                            ? t('wallet.bankUnavailable')
+                            : res && res.reason === 'recipient_credit_failed'
+                              ? t('wallet.recipientCreditFailed')
+                              : t('wallet.sendFailed');
             dispatch(pushToast({ app: 'wallet', type: 'error', title: reason }));
         }
     };
