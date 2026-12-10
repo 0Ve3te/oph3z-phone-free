@@ -85,11 +85,13 @@ export default function SendMoney({ onClose, onSent }) {
             onSent();
         } else {
             const reason =
-                res && res.reason === 'funds'
+                res && ['funds', 'insufficient_funds'].includes(res.reason)
                     ? t('wallet.insufficient')
-                    : res && res.reason === 'notfound'
+                    : res && ['notfound', 'recipient_not_found'].includes(res.reason)
                       ? t('wallet.noSuchNumber')
-                      : t('wallet.sendFailed');
+                      : res && res.reason === 'self_transfer'
+                        ? t('wallet.cantSelf')
+                        : t('wallet.sendFailed');
             dispatch(pushToast({ app: 'wallet', type: 'error', title: reason }));
         }
     };
