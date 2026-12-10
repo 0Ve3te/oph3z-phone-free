@@ -33,6 +33,13 @@ Locales['en'] = {
     },
 
     ['frontend'] = {
+        ['apps'] = {
+            ['settings'] = 'Settings',
+            ['maps'] = 'Maps',
+            ['clock'] = 'Clock',
+            ['calculator'] = 'Calculator',
+            ['marketplace'] = 'Classifieds',
+        },
         ['datetime'] = {
             ['months'] = { 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December' },
             ['monthsShort'] = { 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec' },
