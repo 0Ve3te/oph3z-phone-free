@@ -5,6 +5,7 @@ import './CalculatorApp.css';
 import { loadCalc, addHistory } from '../../store/slices/calcSlice';
 import { operate, stripNum, formatNumber, formatDisplay } from './calc';
 import { HistoryIcon } from './icons';
+import { useT } from '../../i18n/useT';
 import HistoryScreen from './HistoryScreen';
 
 function Key({ cls, onClick, children, active }) {
@@ -94,6 +95,7 @@ function reducer(state, action) {
 }
 
 export default function CalculatorApp() {
+    const t = useT();
     const store = useDispatch();
     const loaded = useSelector((s) => s.calc.loaded);
     const history = useSelector((s) => s.calc.history);
@@ -169,7 +171,7 @@ export default function CalculatorApp() {
                 <button
                     className="calc__histbtn"
                     onClick={() => setView('history')}
-                    aria-label="History"
+                    aria-label={t('calculator.history')}
                 >
                     <HistoryIcon />
                 </button>
