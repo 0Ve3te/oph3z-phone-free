@@ -1,67 +1,98 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useT } from '../../i18n/useT';
-import { sendMoney } from '../../store/slices/walletSlice';
+import { lookupAccountNumber, sendMoney } from '../../store/slices/walletSlice';
 import { pushToast } from '../../store/slices/toastSlice';
 import { fmtMoney, digitsOf, initialOf } from './walletUtil';
-import { ChevronLeft, SearchIcon, PeopleIcon, IdIcon } from './icons';
-import ContactPickerSheet from './ContactPickerSheet';
+import { ChevronLeft, SearchIcon } from './icons';
 
-export default function SendMoney({ onClose, onSent, prefill }) {
+export default function SendMoney({ onClose, onSent }) {
     const dispatch = useDispatch();
     const t = useT();
     const balance = useSelector((s) => s.wallet.balance);
+    const myAccountNumber = useSelector((s) => s.wallet.accountNumber);
 
     const [amount, setAmount] = useState('');
     const [note, setNote] = useState('');
     const [query, setQuery] = useState('');
-    const [recipient, setRecipient] = useState(prefill || null);
-    const [picking, setPicking] = useState(false);
+    const [recipient, setRecipient] = useState(null);
+    const [lookingUp, setLookingUp] = useState(false);
+    const [lookupError, setLookupError] = useState('');
     const [sending, setSending] = useState(false);
 
-    const rawDigits = digitsOf(query);
+    const rawDigits = digitsOf(query).slice(0, 5);
     const amt = Math.floor(Number(amount) || 0);
     const canSend =
         !!recipient &&
-        (recipient.serverId != null || digitsOf(recipient.number || '')) &&
+        /^\\d{5}$/.test(recipient.accountNumber || '') &&
+        recipient.accountNumber !== myAccountNumber &&
         amt > 0 &&
         amt <= balance &&
         !sending;
 
+    useEffect(() => {
+        let cancelled = false;
+        setRecipient(null);
+        setLookupError('');
+
+        if (rawDigits.length !== 5) {
+            setLookingUp(false);
+            return undefined;
+        }
+
+        setLookingUp(true);
+        const timer = setTimeout(async () => {
+            const result = await dispatch(lookupAccountNumber(rawDigits));
+            if (cancelled) return;
+
+            setLookingUp(false);
+            if (result && result.success && result.accountNumber === rawDigits) {
+                if (rawDigits === myAccountNumber) {
+                    setLookupError('self');
+                } else {
+                    setRecipient({
+                        accountNumber: result.accountNumber,
+                        name: result.name || t('wallet.accountHolder')
+                    });
+                }
+            } else {
+                setLookupError('notfound');
+            }
+        }, 300);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [rawDigits, myAccountNumber, dispatch, t]);
+
     const submit = async () => {
         if (!canSend) return;
         setSending(true);
-        const payload = { amount: amt, note: note.trim() };
-        if (recipient.serverId != null) payload.toId = recipient.serverId;
-        else payload.to = digitsOf(recipient.number);
-        const res = await dispatch(sendMoney(payload));
+        const res = await dispatch(sendMoney({
+            amount: amt,
+            note: note.trim(),
+            accountNumber: recipient.accountNumber,
+            recipientName: recipient.name
+        }));
         setSending(false);
+
         if (res && res.ok) {
-            dispatch(
-                pushToast({
-                    app: 'wallet',
-                    title: t('wallet.sentToast', { amount: fmtMoney(amt) }),
-                }),
-            );
+            dispatch(pushToast({
+                app: 'wallet',
+                title: t('wallet.sentToast', { amount: fmtMoney(amt) }),
+            }));
             onSent();
         } else {
             const reason =
-                res && res.reason === 'notfound'
-                    ? t('wallet.noSuchNumber')
-                    : res && res.reason === 'funds'
-                      ? t('wallet.insufficient')
-                      : res && res.reason === 'self'
-                        ? t('wallet.cantSelf')
-                        : t('wallet.sendFailed');
+                res && res.reason === 'funds'
+                    ? t('wallet.insufficient')
+                    : res && res.reason === 'notfound'
+                      ? t('wallet.noSuchNumber')
+                      : t('wallet.sendFailed');
             dispatch(pushToast({ app: 'wallet', type: 'error', title: reason }));
         }
     };
-
-    const recipTitle = recipient
-        ? recipient.serverId != null
-            ? `${t('wallet.serverId')} ${recipient.serverId}`
-            : recipient.name || recipient.number
-        : '';
 
     return (
         <div className="walletapp">
@@ -83,30 +114,31 @@ export default function SendMoney({ onClose, onSent, prefill }) {
                         value={amount}
                         placeholder="0"
                         onChange={(e) =>
-                            setAmount(e.target.value.replace(/[^\d]/g, '').slice(0, 9))
+                            setAmount(e.target.value.replace(/[^\\d]/g, '').slice(0, 9))
                         }
                         autoFocus
                     />
                 </div>
-                <div className={`wl-avail${amt > balance ? ' is-over' : ''}`}>
+                <div className={amt > balance ? 'wl-avail is-over' : 'wl-avail'}>
                     {t('wallet.available')} {fmtMoney(balance)}
                 </div>
 
                 <div className="wl-section">{t('wallet.to')}</div>
                 {recipient ? (
                     <div className="wl-chip">
-                        <span className="wl-chip__av">
-                            {recipient.serverId != null
-                                ? '#'
-                                : initialOf(recipient.name || recipient.number)}
-                        </span>
+                        <span className="wl-chip__av">{initialOf(recipient.name)}</span>
                         <div className="wl-chip__txt">
-                            <span className="wl-chip__name">{recipTitle}</span>
-                            {recipient.serverId == null && recipient.name && (
-                                <span className="wl-chip__num">{recipient.number}</span>
-                            )}
+                            <span className="wl-chip__name">{recipient.name}</span>
+                            <span className="wl-chip__num">{t('wallet.accountNumber')}: {recipient.accountNumber}</span>
                         </div>
-                        <button className="wl-chip__x" onClick={() => setRecipient(null)}>
+                        <button
+                            className="wl-chip__x"
+                            onClick={() => {
+                                setRecipient(null);
+                                setQuery('');
+                            }}
+                            aria-label={t('common.delete')}
+                        >
                             ✕
                         </button>
                     </div>
@@ -118,62 +150,24 @@ export default function SendMoney({ onClose, onSent, prefill }) {
                                 <input
                                     value={query}
                                     inputMode="numeric"
-                                    placeholder={t('wallet.numberOrId')}
-                                    onChange={(e) => setQuery(e.target.value.replace(/[^\d]/g, ''))}
+                                    maxLength={5}
+                                    placeholder={t('wallet.accountNumberPlaceholder')}
+                                    onChange={(e) => setQuery(e.target.value.replace(/[^\\d]/g, '').slice(0, 5))}
                                 />
                             </div>
-                            <button
-                                className="wl-pickbtn"
-                                onClick={() => setPicking(true)}
-                                aria-label={t('wallet.chooseContact')}
-                            >
-                                <PeopleIcon />
-                            </button>
                         </div>
 
-                        {rawDigits.length >= 1 && (
-                            <div className="wl-suggest">
-                                {rawDigits.length >= 4 && (
-                                    <button
-                                        className="wl-suggest__row"
-                                        onClick={() => {
-                                            setRecipient({ number: rawDigits, name: null });
-                                            setQuery('');
-                                        }}
-                                    >
-                                        <span className="wl-suggest__av wl-suggest__av--num">
-                                            #
-                                        </span>
-                                        <div className="wl-suggest__txt">
-                                            <span className="wl-suggest__name">
-                                                {t('wallet.sendToNumber')}
-                                            </span>
-                                            <span className="wl-suggest__num">{rawDigits}</span>
-                                        </div>
-                                    </button>
-                                )}
-                                {rawDigits.length <= 5 && (
-                                    <button
-                                        className="wl-suggest__row"
-                                        onClick={() => {
-                                            setRecipient({ serverId: Number(rawDigits) });
-                                            setQuery('');
-                                        }}
-                                    >
-                                        <span className="wl-suggest__av wl-suggest__av--id">
-                                            <IdIcon />
-                                        </span>
-                                        <div className="wl-suggest__txt">
-                                            <span className="wl-suggest__name">
-                                                {t('wallet.sendToId')}
-                                            </span>
-                                            <span className="wl-suggest__num">
-                                                {t('wallet.serverId')} {rawDigits}
-                                            </span>
-                                        </div>
-                                    </button>
-                                )}
-                            </div>
+                        {lookingUp && (
+                            <div className="wl-empty">{t('wallet.lookupLoading')}</div>
+                        )}
+                        {!lookingUp && lookupError === 'notfound' && (
+                            <div className="wl-empty">{t('wallet.lookupNotFound')}</div>
+                        )}
+                        {!lookingUp && lookupError === 'self' && (
+                            <div className="wl-empty">{t('wallet.cantSelf')}</div>
+                        )}
+                        {!lookingUp && rawDigits.length > 0 && rawDigits.length < 5 && (
+                            <div className="wl-empty">{t('wallet.accountCodeHint')}</div>
                         )}
                     </>
                 )}
@@ -190,24 +184,17 @@ export default function SendMoney({ onClose, onSent, prefill }) {
 
             <div className="wl-foot">
                 <button
-                    className={`wl-send${canSend ? '' : ' is-off'}`}
+                    className={canSend ? 'wl-send' : 'wl-send is-off'}
                     onClick={submit}
                     disabled={!canSend}
                 >
-                    {amt > 0 ? t('wallet.sendAmount', { amount: fmtMoney(amt) }) : t('wallet.send')}
+                    {sending
+                        ? t('wallet.sending')
+                        : amt > 0
+                          ? t('wallet.sendAmount', { amount: fmtMoney(amt) })
+                          : t('wallet.send')}
                 </button>
             </div>
-
-            {picking && (
-                <ContactPickerSheet
-                    onClose={() => setPicking(false)}
-                    onPick={(r) => {
-                        setRecipient(r);
-                        setPicking(false);
-                        setQuery('');
-                    }}
-                />
-            )}
         </div>
     );
 }
