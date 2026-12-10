@@ -38,7 +38,7 @@ Locales['pl'] = {
             ['maps'] = 'Mapy',
             ['clock'] = 'Zegar',
             ['calculator'] = 'Kalkulator',
-            ['marketplace'] = 'Ogłoszenia',
+            ['marketplace'] = 'Yellow Pages',
         },
         ['datetime'] = {
             ['months'] = { 'styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień' },
