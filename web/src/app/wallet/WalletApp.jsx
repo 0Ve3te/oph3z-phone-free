@@ -17,7 +17,7 @@ export default function WalletApp() {
     const t = useT();
     const loaded = useSelector((s) => s.wallet.loaded);
     const balance = useSelector((s) => s.wallet.balance);
-    const serverId = useSelector((s) => s.wallet.serverId);
+    const accountNumber = useSelector((s) => s.wallet.accountNumber);
     const transactions = useSelector((s) => s.wallet.transactions);
     const unpaid = useSelector(selectUnpaidCount);
 
@@ -58,7 +58,7 @@ export default function WalletApp() {
                         <span className="wl-card__label">{t('wallet.bankBalance')}</span>
                         <span className="wl-card__amt">{fmtMoney(balance)}</span>
                         <div className="wl-card__row">
-                            <span className="wl-card__dots">ID · {serverId ?? '—'}</span>
+                            <span className="wl-card__dots">{t('wallet.accountNumber')} · {accountNumber ?? '—'}</span>
                             <span className="wl-card__brand">BANK</span>
                         </div>
                     </div>
