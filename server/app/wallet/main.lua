@@ -37,6 +37,8 @@ local function logTx(citizenid, tx)
         { citizenid, citizenid, MAX_TX }
     )
     return tx
+end
+
 local function personalAccountNumber(cid)
     if type(cid) ~= 'string' or cid == '' then return nil end
     if GetResourceState('Renewed-Banking') ~= 'started' then
@@ -67,8 +69,6 @@ local function personalAccountNumber(cid)
         return nil
     end
     return accountNumber
-end
-
 end
 
 RegisterCallback('oph3z-phone:server:wallet:get', function(src)
