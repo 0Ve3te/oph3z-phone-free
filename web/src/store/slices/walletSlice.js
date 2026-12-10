@@ -57,6 +57,8 @@ const MOCK = {
 const initialState = {
     loaded: false,
     serverId: null,
+    accountId: null,
+    accountNumber: null,
     balance: 0,
     transactions: [],
     bills: [],
@@ -69,6 +71,8 @@ const walletSlice = createSlice({
         hydrateWallet(state, action) {
             const p = action.payload || {};
             state.serverId = p.serverId ?? null;
+            state.accountId = p.accountId ?? null;
+            state.accountNumber = p.accountNumber ?? null;
             state.balance = p.balance || 0;
             state.transactions = p.transactions || [];
             state.bills = p.bills || [];
@@ -99,6 +103,15 @@ export const loadWallet = () => async (dispatch) => {
     dispatch(hydrateWallet(res || {}));
 };
 
+export const lookupAccountNumber = (accountNumber) => async () => {
+    const res = await fetchNui(
+        'phone:wallet:lookup',
+        { accountNumber },
+        { success: true, accountNumber, name: 'Test Recipient' },
+    );
+    return res || { success: false };
+};
+
 export const sendMoney = (data) => async (dispatch) => {
     const res = await fetchNui('phone:wallet:send', data, {
         ok: true,
@@ -107,7 +120,8 @@ export const sendMoney = (data) => async (dispatch) => {
             id: Date.now(),
             kind: 'sent',
             amount: Number(data.amount || 0),
-            party: data.to,
+            party: data.recipientName || 'Test Recipient',
+            number: data.accountNumber,
             ts: Math.floor(Date.now() / 1000),
             note: data.note || '',
         },
@@ -118,7 +132,6 @@ export const sendMoney = (data) => async (dispatch) => {
     }
     return res || { ok: false };
 };
-
 export const payBill = (id) => async (dispatch) => {
     const res = await fetchNui('phone:wallet:pay', { id }, { ok: false, reason: 'dev' });
     if (res && res.ok) {
