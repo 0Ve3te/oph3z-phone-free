@@ -39,6 +39,19 @@ local function logTx(citizenid, tx)
     return tx
 end
 
+local function personalAccountNumber(cid)
+    if GetResourceState('Renewed-Banking') ~= 'started' then return nil end
+
+    local ok, rows = pcall(function()
+        Sql.Wait()
+        return Sql.Query(
+            'SELECT `account_number` FROM `bank_personal_account_numbers` WHERE `citizenid` = ? LIMIT 1',
+            { cid }
+        )
+    end)
+    if not ok or type(rows) ~= 'table' or not rows[1] then return nil end
+    return tostring(rows[1].account_number)
+end
 RegisterCallback('oph3z-phone:server:wallet:get', function(src)
     local cid = cidOf(src)
     if not cid then return {} end
@@ -47,6 +60,8 @@ RegisterCallback('oph3z-phone:server:wallet:get', function(src)
         transactions = listTx(cid),
         bills        = (BillsProvider.Get and BillsProvider.Get(cid, src)) or {},
         serverId     = src,
+        accountId    = cid,
+        accountNumber = personalAccountNumber(cid),
     }
 end)
 
