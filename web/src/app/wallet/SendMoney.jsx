@@ -8,7 +8,7 @@ import { ChevronLeft, SearchIcon } from './icons';
 
 export default function SendMoney({ onClose, onSent }) {
     const dispatch = useDispatch();
-    const t = useT();
+    const t = useT('pl');
     const balance = useSelector((s) => s.wallet.balance);
     const myAccountNumber = useSelector((s) => s.wallet.accountNumber);
 
