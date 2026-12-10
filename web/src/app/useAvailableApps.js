@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import { APPS } from './registry';
+import { useT } from '../i18n/useT';
 
 export function useAvailableApps() {
     const layout = useSelector((s) => s.apps.layout);
     const external = useSelector((s) => s.apps.external);
+    const t = useT();
 
     return useMemo(() => {
         const list = [];
@@ -14,7 +16,7 @@ export function useAvailableApps() {
             const store = e.store === true;
             list.push({
                 id: e.id,
-                label: e.label || (def && def.name) || e.id,
+                label: e.id === 'wallet' ? t('wallet.title') : (e.label || (def && def.name) || e.id),
                 icon: def && def.icon,
                 external: false,
                 store,
@@ -44,5 +46,5 @@ export function useAvailableApps() {
         const map = {};
         for (const a of list) map[a.id] = a;
         return { list, map };
-    }, [layout, external]);
+    }, [layout, external, t]);
 }
