@@ -15,7 +15,7 @@ Config.RequireItem = false -- If true, the phone can ONLY be opened while the pl
 Config.XVerifyCommand = 'xverify' -- admin command to grant an X verified badge: /xverify <@username> [gold|blue]
 
 Config.PhoneNumberPrefix = '555' -- 555 + 4 digits -> displayed as "555-0142".
-Config.DefaultLocale = 'en' -- en, tr
+Config.DefaultLocale = 'pl' -- en, tr, pl
 Config.MailDomain = 'mail.com'
 
 -- Billing
@@ -50,7 +50,7 @@ Config.DefaultSettings = {
     scale = 85, -- phone size on screen (75-100; Display & Brightness)
     notifSound = true, -- play a sound on new notifications
     notifMaster = true, -- master switch: off = silence ALL notifications
-    language = 'en', -- selected UI language (see locales/, Settings > Language)
+    language = 'pl', -- selected UI language (see locales/, Settings > Language)
 }
 
 -- Apps
