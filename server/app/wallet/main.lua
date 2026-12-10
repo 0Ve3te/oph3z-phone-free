@@ -40,17 +40,55 @@ local function logTx(citizenid, tx)
 end
 
 local function personalAccountNumber(cid)
-    if GetResourceState('Renewed-Banking') ~= 'started' then return nil end
+    if type(cid) ~= 'string' or cid == '' then return nil end
 
-    local ok, rows = pcall(function()
+    local ok, row = pcall(function()
         Sql.Wait()
-        return Sql.Query(
+        return Sql.Single(
             'SELECT `account_number` FROM `bank_personal_account_numbers` WHERE `citizenid` = ? LIMIT 1',
             { cid }
         )
     end)
-    if not ok or type(rows) ~= 'table' or not rows[1] then return nil end
-    return tostring(rows[1].account_number)
+    if not ok or type(row) ~= 'table' then return nil end
+
+    local accountNumber = tostring(row.account_number or '')
+    if not accountNumber:match('^%d%d%d%d%d
+RegisterCallback('oph3z-phone:server:wallet:get', function(src)
+    local cid = cidOf(src)
+    if not cid then return {} end
+    return {
+        balance      = bankOf(src),
+        transactions = listTx(cid),
+        bills        = (BillsProvider.Get and BillsProvider.Get(cid, src)) or {},
+        serverId     = src,
+        accountId    = cid,
+        accountNumber = personalAccountNumber(cid),
+    }
+end)
+
+RegisterCallback('oph3z-phone:server:wallet:send', function()
+    -- Legacy phone-number / server-ID transfers are intentionally disabled.
+    -- The Wallet client now submits five-digit account transfers through Renewed-Banking.
+    return { ok = false, reason = 'legacy_disabled' }
+end)
+
+RegisterCallback('oph3z-phone:server:wallet:bills', function(src)
+    local cid = cidOf(src)
+    if not cid then return {} end
+    return (BillsProvider.Get and BillsProvider.Get(cid, src)) or {}
+end)
+
+RegisterCallback('oph3z-phone:server:wallet:pay', function(src, billId)
+    local cid = cidOf(src)
+    if not cid then return { ok = false } end
+
+    local res = BillsProvider.Pay and BillsProvider.Pay(cid, src, billId) or { ok = false, reason = 'gone' }
+    if not res or not res.ok then return res or { ok = false } end
+
+    local tx = logTx(cid, { kind = 'bill', amount = res.amount, party = res.issuer, note = res.label })
+    return { ok = true, balance = bankOf(src), tx = tx, bills = (BillsProvider.Get and BillsProvider.Get(cid, src)) or {} }
+end)) then return nil end
+    return accountNumber
 end
 RegisterCallback('oph3z-phone:server:wallet:get', function(src)
     local cid = cidOf(src)
