@@ -65,68 +65,10 @@ RegisterCallback('oph3z-phone:server:wallet:get', function(src)
     }
 end)
 
-RegisterCallback('oph3z-phone:server:wallet:send', function(src, data)
-    local cid = cidOf(src)
-    if not cid or type(data) ~= 'table' then return { ok = false, reason = 'bad' } end
-
-    local amount = math.floor(tonumber(data.amount) or 0)
-    if amount <= 0 then return { ok = false, reason = 'amount' } end
-
-    local recipCid
-    if data.toId ~= nil and tostring(data.toId) ~= '' then
-        local tid = tonumber(data.toId)
-        recipCid = tid and cidOf(tid) or nil
-    else
-        local digits = DB.Digits(data.to or '')
-        if digits == '' then return { ok = false, reason = 'bad' } end
-        recipCid = DB.GetCitizenIdByNumber(digits)
-    end
-    if not recipCid then return { ok = false, reason = 'notfound' } end
-    if recipCid == cid then return { ok = false, reason = 'self' } end
-
-    local recipPlayer = DB.Player(recipCid)
-    if not recipPlayer then return { ok = false, reason = 'notfound' } end
-    local recipDigits = DB.Digits(recipPlayer.numberRaw)
-
-    local note = tostring(data.note or ''):sub(1, 80)
-
-    if bankOf(src) < amount then return { ok = false, reason = 'funds' } end
-    if not Bank.Remove(cid, amount, 'phone-transfer') then
-        return { ok = false, reason = 'funds' }
-    end
-    if not Bank.Add(recipCid, amount, 'phone-transfer') then
-        Bank.Add(cid, amount, 'phone-transfer-refund')
-        return { ok = false, reason = 'failed' }
-    end
-
-    local myNumber = DB.NumberOf(cid)
-    local myContactForRecip = DB.ResolveContact(cid, recipDigits)
-    local recipName = (myContactForRecip and myContactForRecip.name) or DB.FormatNumber(recipDigits)
-
-    local theirContactForMe = DB.ResolveContact(recipCid, myNumber)
-    local senderName = (theirContactForMe and theirContactForMe.name) or DB.FormatNumber(myNumber)
-
-    local myTx = logTx(cid, { kind = 'sent', amount = amount, party = recipName, number = recipDigits, note = note })
-    logTx(recipCid, { kind = 'received', amount = amount, party = senderName, number = myNumber, note = note })
-
-    if Notif then
-        Notif.Push(recipCid, {
-            app = 'wallet',
-            title = senderName,
-            bodyKey = 'notify.received',
-            bodyArgs = { comma(amount) },
-            route = { app = 'wallet' },
-        })
-    end
-    local recipSrc = GetSourceById(recipCid)
-    if recipSrc then
-        TriggerClientEvent('oph3z-phone:client:wallet:incoming', recipSrc, {
-            balance = Bank.Get(recipCid),
-            tx = { kind = 'received', amount = amount, party = senderName, number = myNumber, note = note, ts = os.time() },
-        })
-    end
-
-    return { ok = true, balance = bankOf(src), tx = myTx }
+RegisterCallback('oph3z-phone:server:wallet:send', function()
+    -- Legacy phone-number / server-ID transfers are intentionally disabled.
+    -- The Wallet client now submits five-digit account transfers through Renewed-Banking.
+    return { ok = false, reason = 'legacy_disabled' }
 end)
 
 RegisterCallback('oph3z-phone:server:wallet:bills', function(src)
