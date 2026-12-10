@@ -16,7 +16,13 @@ export function useAvailableApps() {
             const store = e.store === true;
             list.push({
                 id: e.id,
-                label: e.id === 'wallet' ? t('wallet.title') : (e.label || (def && def.name) || e.id),
+                label: ({
+                    settings: t('apps.settings'),
+                    maps: t('apps.maps'),
+                    clock: t('apps.clock'),
+                    calculator: t('apps.calculator'),
+                    marketplace: t('apps.marketplace'),
+                })[e.id] || (e.id === 'wallet' ? t('wallet.title') : (e.label || (def && def.name) || e.id)),
                 icon: def && def.icon,
                 external: false,
                 store,
