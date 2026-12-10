@@ -62,7 +62,11 @@ RegisterNUICallback('phone:wallet:send', function(data, cb)
         comment = tostring(data.note or ''):sub(1, 80)
     })
 
-    if type(result) ~= 'table' or result.success == false or result.ok == false then
+    -- Renewed-Banking returns a bank-data table on success, but some compatible
+    -- versions return boolean true. Both are successful responses.
+    local rejected = result == nil or result == false
+        or (type(result) == 'table' and (result.success == false or result.ok == false))
+    if rejected then
         local reason = type(result) == 'table' and result.reason or 'bank_rejected'
         print(('[oph3z-phone] Wallet transfer rejected by Renewed-Banking: %s'):format(tostring(reason)))
         cb({ ok = false, reason = reason })
