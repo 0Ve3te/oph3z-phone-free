@@ -14,7 +14,7 @@ import { SendIcon, BillIcon, ChevronRight } from './icons';
 
 export default function WalletApp() {
     const dispatch = useDispatch();
-    const t = useT();
+    const t = useT('pl');
     const balance = useSelector((s) => s.wallet.balance);
     const accountNumber = useSelector((s) => s.wallet.accountNumber);
     const transactions = useSelector((s) => s.wallet.transactions);
