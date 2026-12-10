@@ -21,7 +21,7 @@ export function useAvailableApps() {
                     maps: t('apps.maps'),
                     clock: t('apps.clock'),
                     calculator: t('apps.calculator'),
-                    marketplace: t('apps.marketplace'),
+                    marketplace: 'Yellow Pages',
                 })[e.id] || (e.id === 'wallet' ? t('wallet.title') : (e.label || (def && def.name) || e.id)),
                 icon: def && def.icon,
                 external: false,
