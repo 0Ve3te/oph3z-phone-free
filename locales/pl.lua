@@ -16,6 +16,9 @@ Locales['pl'] = {
         },
         ['wallet'] = {
             ['title'] = 'Portfel',
+            ['bill'] = 'Rachunek',
+            ['received'] = 'Otrzymano',
+            ['sent'] = 'Wysłano',
             ['bankBalance'] = 'Saldo bankowe',
             ['send'] = 'Wykonaj przelew',
             ['bills'] = 'Rachunki',
