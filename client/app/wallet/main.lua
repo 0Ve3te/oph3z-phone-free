@@ -63,10 +63,9 @@ RegisterNUICallback('phone:wallet:send', function(data, cb)
     })
 
     if type(result) ~= 'table' or result.success == false or result.ok == false then
-        cb({
-            ok = false,
-            reason = type(result) == 'table' and result.reason or 'bank_rejected'
-        })
+        local reason = type(result) == 'table' and result.reason or 'bank_rejected'
+        print(('[oph3z-phone] Wallet transfer rejected by Renewed-Banking: %s'):format(tostring(reason)))
+        cb({ ok = false, reason = reason })
         return
     end
 
