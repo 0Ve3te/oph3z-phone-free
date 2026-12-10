@@ -4,6 +4,8 @@ import { fetchNui } from '../../utils/fetchNui';
 const now = Math.floor(Date.now() / 1000);
 const MOCK = {
     serverId: 12,
+    accountId: 'mock-citizen',
+    accountNumber: '01234',
     balance: 24580,
     transactions: [
         {
