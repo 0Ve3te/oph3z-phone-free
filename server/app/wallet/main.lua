@@ -31,6 +31,11 @@ local function logTx(citizenid, tx)
         'VALUES (?, ?, ?, ?, ?, ?, ?)',
         { citizenid, tx.kind, math.floor(tonumber(tx.amount) or 0), tx.party, tx.number, tx.note, tx.ts }
     )
+    if not tx.id then
+        print(('^1[oph3z-phone] Wallet: failed to save transaction for %s.^0'):format(citizenid))
+        return nil
+    end
+
     Sql.Execute(
         'DELETE FROM `oph3z_phone_transactions` WHERE `citizenid` = ? AND `id` NOT IN ' ..
         '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_transactions` WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
@@ -38,6 +43,33 @@ local function logTx(citizenid, tx)
     )
     return tx
 end
+
+-- Server-side API for trusted resources to add a completed bank transaction to Wallet history.
+-- This records history only; it does not change the player's bank balance.
+exports('LogTransaction', function(src, data)
+    src = tonumber(src)
+    if not src or src < 1 or type(data) ~= 'table' then return false end
+
+    local citizenid = cidOf(src)
+    local amount = tonumber(data.amount)
+    local kind = tostring(data.kind or 'sent')
+    local allowedKinds = { sent = true, received = true, bill = true }
+
+    if not citizenid or not amount or amount <= 0 or not allowedKinds[kind] then
+        return false
+    end
+
+    local tx = logTx(citizenid, {
+        kind = kind,
+        amount = math.floor(amount),
+        party = tostring(data.party or 'Transakcja'):sub(1, 64),
+        number = data.number and tostring(data.number):sub(1, 24) or nil,
+        note = data.note and tostring(data.note):sub(1, 120) or nil,
+        ts = tonumber(data.ts) or os.time(),
+    })
+
+    return tx ~= nil
+end)
 
 local function personalAccountNumber(cid)
     if type(cid) ~= 'string' or cid == '' then return nil end
