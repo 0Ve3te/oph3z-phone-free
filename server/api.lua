@@ -81,14 +81,13 @@ end)
 exports('PushNotification', function(src, data)
     local cid = cidOf(src)
     if not cid or type(data) ~= 'table' or not Notif then return false end
-    Notif.Push(cid, {
+    return Notif.Push(cid, {
         app   = data.app or 'system',
         title = data.title,
         body  = data.body,
         icon  = data.icon,
         route = data.route,
-    })
-    return true
+    }) == true
 end)
 
 exports('SendMessage', function(src, toNumber, payload)
