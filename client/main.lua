@@ -238,6 +238,7 @@ function Phone.open()
     end
 
     Phone.isOpen = true
+    Phone.notificationPeekUntil = 0
     Phone.identity = {
         number    = data.number,
         numberRaw = data.numberRaw,
@@ -308,6 +309,7 @@ end
 local function showPhoneForCall()
     if Phone.isOpen then return false end
     Phone.isOpen = true
+    Phone.notificationPeekUntil = 0
     Phone.openedByCall = true
     Phone.callInput = true
     SetNuiFocus(true, true)
