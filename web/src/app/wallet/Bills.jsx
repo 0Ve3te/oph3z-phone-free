@@ -8,7 +8,7 @@ import { fmtMoney, txDate, initialOf } from './walletUtil';
 import { ChevronLeft } from './icons';
 
 function BillRow({ bill, onPay, paying }) {
-    const t = useT();
+    const t = useT('pl');
     return (
         <div className={`wl-bill${bill.paid ? ' is-paid' : ''}`}>
             <span className="wl-bill__ico">{initialOf(bill.issuer)}</span>
@@ -34,7 +34,7 @@ function BillRow({ bill, onPay, paying }) {
 
 export default function Bills({ onClose }) {
     const dispatch = useDispatch();
-    const t = useT();
+    const t = useT('pl');
     const bills = useSelector((s) => s.wallet.bills);
     const balance = useSelector((s) => s.wallet.balance);
     const [paying, setPaying] = useState(false);

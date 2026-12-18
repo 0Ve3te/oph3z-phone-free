@@ -6,7 +6,8 @@ export default defineConfig({
     base: './',
     build: {
         outDir: '../build',
-        emptyOutDir: true,
+        // Preserve phone assets stored directly in build/ (audio, gamerender, mapStyles).
+        emptyOutDir: false,
         assetsDir: 'assets',
         // Keep everything in a single, predictable assets/ folder.
         // Hashed filenames bust FiveM's aggressive CEF cache after each rebuild.

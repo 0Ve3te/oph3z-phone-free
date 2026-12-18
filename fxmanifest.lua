@@ -7,7 +7,10 @@ author 'Oph3Z'
 description 'Advanced phone script for FiveM made by Oph3Z'
 version '1.0.2'
 
+dependency 'ox_lib'
+
 shared_scripts {
+    '@ox_lib/init.lua',
     'config.lua',
     'GetCore.lua',
     'locales/*.lua',

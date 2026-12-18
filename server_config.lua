@@ -9,12 +9,12 @@ ServerConfig.Camera = {
     },
 
     fivemanage = {
-        apiKey = '', -- your Fivemanage API key: https://fivemanage.com
+        apiKey = 'qpaZqe9fxjgrk7DuCjC5duP7E5z76AZu', -- your Fivemanage API key: https://fivemanage.com
         url = 'https://api.fivemanage.com/api/v3/file',
     },
 }
 
 -- GIFs (Messages). Free key from https://developers.giphy.com (pick API, not SDK).
 ServerConfig.Gif = {
-    apiKey = '',
+    apiKey = 'kfEvOvpJporsTKxRiQWUNrrNPp5rHXs6',
 }

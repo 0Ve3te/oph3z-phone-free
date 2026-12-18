@@ -851,3 +851,30 @@
         transform: translateY(0);
     }
 }
+
+/* Personal five-digit transfer code: always readable on the Wallet card. */
+.wl-card__row--account {
+    align-items: flex-end;
+    margin-top: 1.15em;
+}
+.wl-card__account-code {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22em;
+    min-width: 0;
+}
+.wl-card__account-code span {
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 0.72em;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+.wl-card__account-code strong {
+    color: #fff;
+    font-size: 1.35em;
+    line-height: 1.1;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    font-variant-numeric: tabular-nums;
+}

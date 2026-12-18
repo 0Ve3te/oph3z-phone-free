@@ -31,12 +31,76 @@ local function logTx(citizenid, tx)
         'VALUES (?, ?, ?, ?, ?, ?, ?)',
         { citizenid, tx.kind, math.floor(tonumber(tx.amount) or 0), tx.party, tx.number, tx.note, tx.ts }
     )
+    if not tx.id then
+        print(('^1[oph3z-phone] Wallet: failed to save transaction for %s.^0'):format(citizenid))
+        return nil
+    end
+
     Sql.Execute(
         'DELETE FROM `oph3z_phone_transactions` WHERE `citizenid` = ? AND `id` NOT IN ' ..
         '(SELECT `id` FROM (SELECT `id` FROM `oph3z_phone_transactions` WHERE `citizenid` = ? ORDER BY `id` DESC LIMIT ?) AS keep)',
         { citizenid, citizenid, MAX_TX }
     )
     return tx
+end
+
+-- Server-side API for trusted resources to add a completed bank transaction to Wallet history.
+-- This records history only; it does not change the player's bank balance.
+exports('LogTransaction', function(src, data)
+    src = tonumber(src)
+    if not src or src < 1 or type(data) ~= 'table' then return false end
+
+    local citizenid = cidOf(src)
+    local amount = tonumber(data.amount)
+    local kind = tostring(data.kind or 'sent')
+    local allowedKinds = { sent = true, received = true, bill = true }
+
+    if not citizenid or not amount or amount <= 0 or not allowedKinds[kind] then
+        return false
+    end
+
+    local tx = logTx(citizenid, {
+        kind = kind,
+        amount = math.floor(amount),
+        party = tostring(data.party or 'Transakcja'):sub(1, 64),
+        number = data.number and tostring(data.number):sub(1, 24) or nil,
+        note = data.note and tostring(data.note):sub(1, 120) or nil,
+        ts = tonumber(data.ts) or os.time(),
+    })
+
+    return tx ~= nil
+end)
+
+local function personalAccountNumber(cid)
+    if type(cid) ~= 'string' or cid == '' then return nil end
+    if GetResourceState('Renewed-Banking') ~= 'started' then
+        print('^3[oph3z-phone] Wallet: Renewed-Banking is not started; transfer code unavailable.^0')
+        return nil
+    end
+
+    local ok, row = pcall(function()
+        Sql.Wait()
+        return Sql.Single(
+            'SELECT `account_number` FROM `bank_personal_account_numbers` WHERE `citizenid` = ? LIMIT 1',
+            { cid }
+        )
+    end)
+
+    if not ok then
+        print(('^1[oph3z-phone] Wallet: failed to load personal account number: %s^0'):format(tostring(row)))
+        return nil
+    end
+    if type(row) ~= 'table' then
+        print(('^3[oph3z-phone] Wallet: no LS Bank account number found for citizenid %s.^0'):format(cid))
+        return nil
+    end
+
+    local accountNumber = tostring(row.account_number or '')
+    if not accountNumber:match('^%d%d%d%d%d$') then
+        print(('^1[oph3z-phone] Wallet: invalid LS Bank account number for citizenid %s.^0'):format(cid))
+        return nil
+    end
+    return accountNumber
 end
 
 RegisterCallback('oph3z-phone:server:wallet:get', function(src)
@@ -47,71 +111,15 @@ RegisterCallback('oph3z-phone:server:wallet:get', function(src)
         transactions = listTx(cid),
         bills        = (BillsProvider.Get and BillsProvider.Get(cid, src)) or {},
         serverId     = src,
+        accountId    = cid,
+        accountNumber = personalAccountNumber(cid),
     }
 end)
 
-RegisterCallback('oph3z-phone:server:wallet:send', function(src, data)
-    local cid = cidOf(src)
-    if not cid or type(data) ~= 'table' then return { ok = false, reason = 'bad' } end
-
-    local amount = math.floor(tonumber(data.amount) or 0)
-    if amount <= 0 then return { ok = false, reason = 'amount' } end
-
-    local recipCid
-    if data.toId ~= nil and tostring(data.toId) ~= '' then
-        local tid = tonumber(data.toId)
-        recipCid = tid and cidOf(tid) or nil
-    else
-        local digits = DB.Digits(data.to or '')
-        if digits == '' then return { ok = false, reason = 'bad' } end
-        recipCid = DB.GetCitizenIdByNumber(digits)
-    end
-    if not recipCid then return { ok = false, reason = 'notfound' } end
-    if recipCid == cid then return { ok = false, reason = 'self' } end
-
-    local recipPlayer = DB.Player(recipCid)
-    if not recipPlayer then return { ok = false, reason = 'notfound' } end
-    local recipDigits = DB.Digits(recipPlayer.numberRaw)
-
-    local note = tostring(data.note or ''):sub(1, 80)
-
-    if bankOf(src) < amount then return { ok = false, reason = 'funds' } end
-    if not Bank.Remove(cid, amount, 'phone-transfer') then
-        return { ok = false, reason = 'funds' }
-    end
-    if not Bank.Add(recipCid, amount, 'phone-transfer') then
-        Bank.Add(cid, amount, 'phone-transfer-refund')
-        return { ok = false, reason = 'failed' }
-    end
-
-    local myNumber = DB.NumberOf(cid)
-    local myContactForRecip = DB.ResolveContact(cid, recipDigits)
-    local recipName = (myContactForRecip and myContactForRecip.name) or DB.FormatNumber(recipDigits)
-
-    local theirContactForMe = DB.ResolveContact(recipCid, myNumber)
-    local senderName = (theirContactForMe and theirContactForMe.name) or DB.FormatNumber(myNumber)
-
-    local myTx = logTx(cid, { kind = 'sent', amount = amount, party = recipName, number = recipDigits, note = note })
-    logTx(recipCid, { kind = 'received', amount = amount, party = senderName, number = myNumber, note = note })
-
-    if Notif then
-        Notif.Push(recipCid, {
-            app = 'wallet',
-            title = senderName,
-            bodyKey = 'notify.received',
-            bodyArgs = { comma(amount) },
-            route = { app = 'wallet' },
-        })
-    end
-    local recipSrc = GetSourceById(recipCid)
-    if recipSrc then
-        TriggerClientEvent('oph3z-phone:client:wallet:incoming', recipSrc, {
-            balance = Bank.Get(recipCid),
-            tx = { kind = 'received', amount = amount, party = senderName, number = myNumber, note = note, ts = os.time() },
-        })
-    end
-
-    return { ok = true, balance = bankOf(src), tx = myTx }
+RegisterCallback('oph3z-phone:server:wallet:send', function()
+    -- Legacy phone-number / server-ID transfers are intentionally disabled.
+    -- Transfers are handled by the client bridge through Renewed-Banking.
+    return { ok = false, reason = 'legacy_disabled' }
 end)
 
 RegisterCallback('oph3z-phone:server:wallet:bills', function(src)

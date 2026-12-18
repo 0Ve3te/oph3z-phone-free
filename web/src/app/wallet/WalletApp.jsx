@@ -14,10 +14,9 @@ import { SendIcon, BillIcon, ChevronRight } from './icons';
 
 export default function WalletApp() {
     const dispatch = useDispatch();
-    const t = useT();
-    const loaded = useSelector((s) => s.wallet.loaded);
+    const t = useT('pl');
     const balance = useSelector((s) => s.wallet.balance);
-    const serverId = useSelector((s) => s.wallet.serverId);
+    const accountNumber = useSelector((s) => s.wallet.accountNumber);
     const transactions = useSelector((s) => s.wallet.transactions);
     const unpaid = useSelector(selectUnpaidCount);
 
@@ -36,9 +35,9 @@ export default function WalletApp() {
     const pruneLayers = () => setLayers((cur) => (cur.length > 1 ? cur.slice(-1) : cur));
 
     useEffect(() => {
-        if (!loaded) dispatch(loadWallet());
+        dispatch(loadWallet());
         dispatch(clearNotifsFor({ app: 'wallet' }));
-    }, [loaded, dispatch]);
+    }, [dispatch]);
 
     const recent = transactions.slice(0, 4);
 
@@ -57,8 +56,11 @@ export default function WalletApp() {
                         <div className="wl-card__glow" />
                         <span className="wl-card__label">{t('wallet.bankBalance')}</span>
                         <span className="wl-card__amt">{fmtMoney(balance)}</span>
-                        <div className="wl-card__row">
-                            <span className="wl-card__dots">ID · {serverId ?? '—'}</span>
+                        <div className="wl-card__row wl-card__row--account">
+                            <div className="wl-card__account-code">
+                                <span>{t('wallet.transferCode')}</span>
+                                <strong>{/^\d{5}$/.test(accountNumber || '') ? accountNumber : '—'}</strong>
+                            </div>
                             <span className="wl-card__brand">BANK</span>
                         </div>
                     </div>

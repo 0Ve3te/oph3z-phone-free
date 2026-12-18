@@ -31,7 +31,7 @@ function DetailRow({ tx, index = 0 }) {
 }
 
 export default function Transactions({ onClose }) {
-    const t = useT();
+    const t = useT('pl');
     const txs = useSelector((s) => s.wallet.transactions);
     const [q, setQ] = useState('');
 

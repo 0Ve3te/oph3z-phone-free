@@ -25,9 +25,9 @@ function Notif.Push(citizenid, data)
 
     Sql.Wait()
     local s = DB.Settings(citizenid)
-    if s.notifMaster == false then return end
+    if s.notifMaster == false then return false end
     local appId = data.app or 'system'
-    if s.notifApps and s.notifApps[appId] == false then return end
+    if s.notifApps and s.notifApps[appId] == false then return false end
 
     local lang = s.language or Config.DefaultLocale or 'en'
     local function loc(key, args)
@@ -58,7 +58,7 @@ function Notif.Push(citizenid, data)
         'VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)',
         { citizenid, item.app, item.title, item.body, item.icon, Sql.Encode(item.route), item.ts, queued and 1 or 0 }
     )
-    if not item.id then return end
+    if not item.id then return false end
 
     if math.random(TRIM_EVERY) == 1 then
         Sql.Execute(
@@ -68,12 +68,14 @@ function Notif.Push(citizenid, data)
         )
     end
 
-    if queued then return end
+    if queued then return true end
 
     local player = GetPlayerByCitizenId(citizenid)
     if player then
         TriggerClientEvent('oph3z-phone:client:notify', player.PlayerData.source, item)
     end
+
+    return true
 end
 
 function Notif.Release(citizenid)

@@ -16,8 +16,9 @@ export function translateFrom(state, key, vars) {
     return str;
 }
 
-export function useT() {
-    const lang = useSelector((s) => s.settings.language) || 'en';
+export function useT(languageOverride) {
+    const selectedLanguage = useSelector((s) => s.settings.language) || 'en';
+    const lang = languageOverride || selectedLanguage;
     const translations = useSelector((s) => s.i18n.translations);
 
     return useCallback(
